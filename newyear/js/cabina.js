@@ -1,0 +1,259 @@
+// cabina.js - Lo que ve el que maneja la tecnica.
+window.NY = window.NY || {};
+NY.iniciarCabina = async function () {
+  const { h, db, audio, mmss } = NY, canal = new BroadcastChannel('newyear'), $ = id => document.getElementById(id);
+  document.body.className = 'es-cabina';
+  let show, media = {}, minis = {}, motor, win = null, pant = null, tiempo = null, editando = false, sel = null, selTecla = -1, autoT = 0, autoFin = 0, bat = {}, apretadas = {}, ultGo = 0, huevo = [], avisoT, entro = Date.now(), salidaId = '', cola = Promise.resolve();
+  const guardado = await db.leer('show').catch(() => null);
+  for (const m of await db.todas().catch(() => [])) { const { blob, ...r } = m; media[m.id] = r; if (m.mini) minis[m.id] = m.mini; }
+  show = guardado ? NY.normalizar(guardado) : NY.showNuevo();
+  let pos = null; try { pos = JSON.parse(localStorage.getItem('ny_pos')); salidaId = localStorage.getItem('ny_salida') || ''; } catch (e) {}
+  motor = new NY.Motor(show, pos); audio.ponerVol(show.vol);
+  const nom = it => NY.nombreItem(it, media);
+  let gt; const guardar = () => { clearTimeout(gt); gt = setTimeout(() => { gt = 0; db.guardar('show', JSON.parse(JSON.stringify(show))).catch(() => avisar('No se pudo guardar el show en esta compu', 1)); }, 300); };
+  addEventListener('pagehide', () => { if (gt) db.guardar('show', JSON.parse(JSON.stringify(show))); });
+  const avisar = (t, mal) => { const a = $('aviso'); a.textContent = t; a.className = mal ? 've mal' : 've'; clearTimeout(avisoT); avisoT = setTimeout(() => { a.className = ''; }, mal ? 7000 : 3000); };
+
+  // ---------------- Salida al proyector
+  const proxVideo = () => { const s = motor.siguiente(); return s && s.fase === 'unico' && s.it.media || ''; };
+  let otra = 0;
+  const estado = () => ({ de: 'cabina', t: 'estado', e: Object.assign(motor.escena(), otra ? { clave: motor.escena().clave + '#' + otra } : {}), tapa: motor.tapa, logo: motor.escena(null, ''), vol: show.vol.video, salida: salidaId, pre: proxVideo() });
+  const emitir = () => canal.postMessage(estado());
+  function abrirPantalla() {
+    audio.despertar();
+    if (win && !win.closed) { win.focus(); return completar(); }
+    const abrir = s => { const o = s ? `popup,left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight}` : 'popup,width=960,height=540'; win = open('index.html?pantalla', 'ny_pantalla', o); if (!win) avisar('Chrome bloqueó la ventana: permití las ventanas emergentes', 1); };
+    if (!window.getScreenDetails || !screen.isExtended) { abrir(); if (!screen.isExtended) avisar('No veo el proyector. En la compu elegí "extender" pantalla, no "duplicar"', 1); return; }
+    getScreenDetails().then(d => abrir(d.screens.find(s => s !== d.currentScreen) || null), () => abrir());
+  }
+  // El navegador solo deja poner pantalla completa con un clic: el clic de aca se le "presta" a la otra ventana
+  function completar() { if (win && !win.closed) { try { win.postMessage({ t: 'completa' }, { targetOrigin: location.protocol === 'file:' ? '*' : location.origin, delegate: 'fullscreen' }); } catch (e) { win.focus(); } } }
+  canal.onmessage = ({ data: m }) => {
+    if (m.de !== 'pantalla') return;
+    if (m.t === 'hola') { emitir(); setTimeout(chips, 50); }
+    else if (m.t === 'vivo') { const antes = !!pant; pant = Object.assign(m, { ts: Date.now() }); if (!antes) emitir(); chips(); }
+    else if (m.t === 'chau') { pant = null; chips(); if (motor.inicio) avisar('Se cerró la ventana del proyector', 1); }
+    else if (m.t === 'tiempo') { tiempo = { a: m.a, d: m.d }; relojes(); }
+    else if (m.t === 'error') avisar(m.txt, 1);
+    else if (m.t === 'fin' && m.clave === estado().e.clave && !motor.tapa) { const f = motor.item && motor.item.fin; if (f === 'seguir') hacer('go', true); else if (f === 'logo') { motor.tapa = 'logo'; pintar(); } }
+    else if (m.t === 'tecla') teclaPc(m.key, m.abajo, m.rep);
+  };
+
+  // ---------------- Acciones
+  function alEntrar() {                                       // sonidos que van pegados a cada momento
+    clearTimeout(autoT); autoFin = 0; tiempo = null; entro = Date.now(); audio.soltar();
+    const it = motor.item, f = motor.fase;
+    const falla = () => avisar('Un sonido de este momento no carga', 1);
+    if (f === 'redoble') { audio.pararMusica(.3); audio.redoblar('*redoble').catch(falla); if (+it.seg > 0) { autoFin = Date.now() + it.seg * 1000; autoT = setTimeout(() => motor.fase === 'redoble' && hacer('go', true), it.seg * 1000); } return; }
+    if (f === 'ganador') { audio.sonar(it.musica && it.musica !== '*fanfarria' ? '*chan' : '*fanfarria').catch(falla); audio.sonar('*aplausos').catch(falla); if (it.musica && it.musica !== '*fanfarria') audio.tocar(it.musica, true).catch(falla); return; }
+    if (f === 'voto') return;
+    if (it && it.musica && it.tipo !== 'premio') audio.tocar(it.musica, it.tipo !== 'musica' || it.bucle !== false).catch(falla); else audio.pararMusica();
+  }
+  function hacer(a, solo) {
+    const antes = motor.item ? motor.item.id + motor.fase : '', r0 = motor.votos && motor.votos.ronda;
+    if (a === 'go') { if (!solo) { if (Date.now() - ultGo < 350) return; ultGo = Date.now(); } const ok = motor.go(); if (motor.aviso) avisar(motor.aviso, !ok); if (!ok) return pintar(); }
+    else if (a === 'volver') { if (!motor.volver()) return; }
+    else if (a === 'negro' || a === 'logo') motor.taparCon(a);
+    else if (a === 'cortar') { audio.cortar(); clearTimeout(autoT); autoFin = 0; motor.tapa = 'logo'; avisar('Todo cortado. GO sigue con lo próximo, Volver retoma lo que estaba'); }
+    const ahora = motor.item ? motor.item.id + motor.fase : '';
+    if (antes !== ahora) alEntrar(); else if (motor.votos && motor.votos.ronda !== r0) entro = Date.now();
+    pintar();
+  }
+  function irA(i) { motor.ir(i); otra++; if (!motor.inicio) motor.inicio = Date.now(); alEntrar(); pintar(); }
+  // Una tecla del Macrodeck (0..9), venga del equipo, del teclado o del mouse
+  function tecla(i, abajo) {
+    if (abajo === !!apretadas[i]) return; apretadas[i] = abajo;
+    const k = show.teclas[i]; audio.despertar(); marcar();
+    if (motor.fase === 'voto' && !motor.tapa && i >= 5) { if (abajo && motor.votar(i - 5, 1)) pintar(); return; }
+    if (!abajo) { if (k.accion === 'mantener' && audio.soltar() && k.alSoltar) sonar(k.alSoltar); return; }
+    if (k.accion === 'mantener') audio.redoblar(k.sonido).catch(() => avisar('Ese sonido no carga', 1));
+    else if (k.accion === 'sonido') { sonar(k.sonido); if (k.sonido === '*grillos') { huevo = huevo.filter(t => Date.now() - t < 5000).concat(Date.now()); if (huevo.length >= 3) { huevo = []; canal.postMessage({ de: 'cabina', t: 'huevo' }); } } }
+    else if (k.accion === 'comodin') sonar(motor.item && motor.item.comodin || k.sonido);
+    else if (k.accion !== 'nada') hacer(k.accion);
+  }
+  const sonar = id => id ? audio.sonar(id).catch(() => avisar('Ese sonido no carga', 1)) : avisar('Esa tecla no tiene sonido');
+  const soltarTodo = () => { apretadas = {}; audio.soltar(); if (motor.fase === 'redoble' && !motor.tapa) audio.redoblar('*redoble').catch(() => {}); marcar(); };   // se corto el Bluetooth o la ventana perdio el foco: nada queda colgado
+  const PC = { ' ': 0, Enter: 0, ArrowRight: 0, PageDown: 0, ArrowLeft: 1, PageUp: 1, '.': 2, b: 2, l: 3, q: 0, w: 1, e: 2, r: 3, t: 4, a: 5, s: 6, d: 7, f: 8, g: 9 };
+  function teclaPc(key, abajo, rep) { if (rep) return; const i = PC[key.length === 1 ? key.toLowerCase() : key]; if (key === 'Escape') { if (abajo) hacer('cortar'); return true; } if (i == null) return false; const fijas = { 0: 'go', 1: 'volver', 2: 'negro', 3: 'logo' }; if (key.length > 1 || ' .bl'.includes(key.toLowerCase())) { if (abajo) hacer(fijas[i]); } else tecla(i, abajo); return true; }
+  const escribiendo = t => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== 'range');
+  addEventListener('keydown', ev => { if (ev.ctrlKey || ev.metaKey || ev.altKey || escribiendo(ev.target) || document.querySelector('dialog[open]')) return; if ((ev.key === ' ' || ev.key === 'Enter') && editando && ev.target.closest('button')) return; if (teclaPc(ev.key, true, ev.repeat)) ev.preventDefault(); });
+  addEventListener('keyup', ev => { if (!escribiendo(ev.target)) { if (PC[ev.key.toLowerCase()] != null && ev.key.length === 1 && ev.key !== ' ') teclaPc(ev.key, false); if (ev.key === ' ' && !editando) ev.preventDefault(); } });
+  addEventListener('blur', soltarTodo);
+
+  // ---------------- Macrodeck
+  const mesa = new NY.Mesa({
+    corte: soltarTodo, lista: () => pintar(), tecla, estado: (e, d) => { chips(); if (e === 'desconectado' && d) avisar('Macrodeck: ' + d, 1); if (e === 'conectado') avisar('Macrodeck conectado'); },
+    perilla: v => { show.vol.efectos = v; $('v-efectos').value = v; audio.ponerVol(show.vol); guardar(); espejo(); },
+    atajo: n => { const b = atajos()[n]; if (b) irA(b.i); }, tracker: () => avisar('Hay un Initiative Tracker prendido: apagalo, se queda con las teclas C2, D2 y E2', 1),
+  });
+  mesa.teclas = show.teclas;
+  const atajos = () => { const b = show.items.map((it, i) => ({ it, i })).filter(x => x.it.tipo === 'bloque'); return (b.length ? [{ it: { titulo: 'Inicio' }, i: 0 }, ...b] : []).slice(0, 10); };
+  function espejo() {
+    const it = motor.item, s = motor.siguiente(), v = motor.fase === 'voto' && !motor.tapa, n = it ? nom(it) : motor.fin ? 'FIN' : 'NEW YEAR', at = atajos(), sig = s ? (s.it === it ? NY.FASES[s.fase] : nom(s.it)) : 'Fin';
+    const leds = show.teclas.map((k, i) => i >= 5 && v ? (motor.votos.cands[i - 5] ? 2 : 0) : k.accion === 'go' ? (motor.fin ? 0 : 2) : k.accion === motor.tapa ? 1 : apretadas[i] ? 1 : 0);
+    let a = 0; at.forEach((x, k) => { if (x.i <= motor.i) a = k; });
+    mesa.mostrar({ leds, oled: [n, motor.tapa ? '* ' + motor.tapa : v ? 'VOTO A2-E2' : NY.FASES[motor.fase] || 'al aire', 'SIGUE:', sig], titulo: v ? motor.votos.cands.map((c, i) => NY.LETRAS[i] + ':' + c.v).join('  ') : 'Sigue: ' + (s ? nom(s.it) : 'fin'), atajos: at.map(x => x.it.titulo), atajo: a, bat: bat.n, cargando: bat.c, vol: Math.round(show.vol.efectos) });
+  }
+
+  // ---------------- Dibujo
+  function pintar() {
+    try { localStorage.setItem('ny_pos', JSON.stringify(motor.guardarPos())); } catch (e) {}
+    emitir(); monitores(); lista(); voto(); marcar(); relojes(); espejo(); chips();
+  }
+  function monitores() {
+    const s = motor.siguiente(), op = { mini: true, minis };
+    const aire = motor.tapa === 'negro' ? { k: 'negro' } : motor.tapa === 'logo' ? motor.escena(null, '') : motor.escena();
+    $('aire').replaceChildren(NY.dibujar(aire, op)); $('sigue').replaceChildren(s ? NY.dibujar(motor.escena(s.it, s.fase, false), op) : NY.dibujar(motor.escena(null, ''), op));
+    $('aire-n').textContent = motor.item ? nom(motor.item) + (NY.FASES[motor.fase] ? ' · ' + NY.FASES[motor.fase] : '') : motor.fin ? 'Fin del show' : 'Antes de empezar';
+    $('sigue-n').textContent = s ? nom(s.it) + (NY.FASES[s.fase] ? ' · ' + NY.FASES[s.fase] : '') : 'No queda nada';
+    $('nota').textContent = motor.item && motor.item.nota || ''; $('go').disabled = motor.fin;
+  }
+  function lista() {
+    const ul = $('lista'), y = ul.scrollTop;
+    ul.replaceChildren(...show.items.map((it, i) => h('li' + (it.tipo === 'bloque' ? '.bloque' : '') + (i === motor.i ? '.va' : i < motor.i ? '.ya' : '') + (editando && sel === it.id ? '.sel' : ''), { draggable: editando, 'data-i': i, ondragstart: e => { e.dataTransfer.setData('text/ny', i); e.dataTransfer.effectAllowed = 'move'; }, ondragover: e => { if (e.dataTransfer.types.includes('text/ny')) { e.preventDefault(); e.currentTarget.classList.add('cae'); } }, ondragleave: e => e.currentTarget.classList.remove('cae'), ondrop: e => { const d = e.dataTransfer.getData('text/ny'); if (d !== '') { e.preventDefault(); e.stopPropagation(); mover(+d, i); } } },
+      h('button', { onclick: () => { if (editando) { sel = it.id; selTecla = -1; lista(); editor(); } else if (it.tipo !== 'bloque') preguntar(`¿Saltar a "${nom(it)}"?`, 'Saltar', () => irA(i)); } }, h('small', NY.TIPOS[it.tipo] + (it.voto ? ' con votación' : '')), h('span', nom(it)), falta(it) && h('i.falta-i', { title: falta(it) }, '!')))));
+    if (!show.items.length) ul.append(h('li.vacia', 'Todavía no hay nada. Abrí "Editar" para agregar momentos o cargar un show.'));
+    ul.scrollTop = y; if (!editando) { const v = ul.querySelector('.va'); if (v) { const a = v.offsetTop - ul.offsetTop; if (a < ul.scrollTop + 60 || a > ul.scrollTop + ul.clientHeight - 140) ul.scrollTop = a - ul.clientHeight / 3; } }
+  }
+  function falta(it) {
+    const no = id => id && id[0] !== '*' && !media[id];
+    if (['video', 'imagen'].includes(it.tipo) && !it.media) return 'Falta elegir el archivo';
+    if (no(it.media) || no(it.musica) || no(it.comodin) || no(it.foto)) return 'Falta un archivo';
+    if (it.tipo === 'premio' && !it.voto && !it.ganador) return 'Falta el ganador';
+    if (it.tipo === 'premio' && it.voto && it.cands.length < 2) return 'Para votar hacen falta 2 o más';
+    if (it.tipo === 'premio' && it.voto && it.cands.length > 5) return 'Se votan hasta 5';
+    return '';
+  }
+  function voto() {
+    const p = $('voto'), v = motor.fase === 'voto' ? motor.votos : null; p.hidden = !v; if (!v) return;
+    p.replaceChildren(h('div.cab', h('b', v.ronda > 1 ? 'Desempate, ronda ' + v.ronda : 'Votación'), h('span', v.orden.length + ' votos · Volver deshace el último')), ...v.cands.map((c, i) => h('div.cand', h('b', NY.LETRAS[i]), h('span', c.n), h('button', { 'aria-label': 'Restar', onclick: () => { motor.votar(i, -1); pintar(); } }, '−'), h('em', String(c.v)), h('button', { 'aria-label': 'Sumar', onclick: () => { motor.votar(i, 1); pintar(); } }, '+'))));
+  }
+  function marcar() {
+    const v = motor.fase === 'voto' && !motor.tapa;
+    $('teclas').querySelectorAll('.tk').forEach((b, i) => { b.classList.toggle('on', !!apretadas[i] || show.teclas[i].accion === motor.tapa); b.classList.toggle('sel', editando && selTecla === i); const c = v && i >= 5 && motor.votos.cands[i - 5]; b.classList.toggle('vota', !!c); b.querySelector('span').textContent = c ? NY.LETRAS[i - 5] + ' · ' + c.n : show.teclas[i].nombre; });
+  }
+  function teclado() {
+    $('teclas').replaceChildren(...show.teclas.map((k, i) => { const b = h('button.tk', { onpointerdown: e => { if (editando) return; b.setPointerCapture(e.pointerId); tecla(i, true); }, onpointerup: () => !editando && tecla(i, false), onpointercancel: () => !editando && tecla(i, false), onclick: () => { if (editando) { selTecla = i; sel = null; lista(); editor(); marcar(); } } }, h('small', 'ABCDE'[i % 5] + (i < 5 ? 1 : 2)), NY.icono(k.icono), h('span', k.nombre)); return b; })); marcar();
+  }
+  function relojes() {
+    $('crono').textContent = mmss(motor.inicio ? (Date.now() - motor.inicio) / 1000 : 0); $('hora').textContent = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+    const vid = motor.item && motor.item.tipo === 'video' && tiempo && tiempo.d; let t = mmss((Date.now() - entro) / 1000), p = 0;
+    if (vid) { t = 'quedan ' + mmss(tiempo.d - tiempo.a); p = tiempo.a / tiempo.d; } else if (autoFin) { const q = Math.max(0, autoFin - Date.now()); t = 'sale en ' + Math.ceil(q / 1000); p = 1 - q / (motor.item.seg * 1000); }
+    $('aire-t').textContent = motor.item ? t : ''; $('aire-p').style.width = 100 * p + '%'; $('aire-t').classList.toggle('ojo', !!vid && tiempo.d - tiempo.a < 10);
+  }
+  setInterval(() => { relojes(); $('vu').style.width = Math.min(100, audio.nivel() * 110) + '%'; }, 200);
+  setInterval(() => { if (pant && Date.now() - pant.ts > 6000) { pant = null; chips(); } espejo(); }, 1500);
+  function chips() {
+    const c = (id, cls, t) => { const e = $(id); e.className = 'chip ' + cls; e.querySelector('span').textContent = t; };
+    c('c-pant', !pant ? 'mal' : pant.completa ? 'ok' : 'warn', !pant ? 'Abrir pantalla' : pant.completa ? 'Pantalla lista' : 'Pantalla: poner completa');
+    const e = mesa.t.estado; c('c-mesa', e === 'conectado' ? 'ok' : e === 'desconectado' ? 'mal' : 'warn', e === 'conectado' ? 'Macrodeck' + (mesa.bat >= 0 ? ' ' + mesa.bat + '%' : '') : e === 'desconectado' ? 'Conectar Macrodeck' : 'Buscando…');
+    $('c-bat').hidden = bat.n == null; if (bat.n != null) c('c-bat', bat.c ? 'ok' : bat.n < 30 ? 'mal' : 'warn', bat.n + '%' + (bat.c ? ' cargando' : ' sin cargador'));
+  }
+  if (navigator.getBattery) navigator.getBattery().then(b => { const f = () => { bat = b.level === 1 && b.charging && b.dischargingTime === Infinity && b.chargingTime === 0 ? { n: 100, c: true } : { n: Math.round(b.level * 100), c: b.charging }; chips(); }; b.onlevelchange = b.onchargingchange = f; f(); }).catch(() => {});
+  let lock; const despierta = async () => { try { if (!lock || lock.released) lock = await navigator.wakeLock.request('screen'); } catch (e) {} }; document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && despierta()); despierta();
+  function preguntar(t, si, f) { const d = h('dialog', h('p', t), h('div.fila', h('button', { onclick: () => d.close() }, 'Cancelar'), h('button.primario', { onclick: () => { d.close(); f(); } }, si))); d.onclose = () => d.remove(); document.body.append(d); d.showModal(); }
+
+  // ---------------- Edicion
+  function mover(a, b) { const id = motor.item && motor.item.id, [x] = show.items.splice(a, 1); show.items.splice(b, 0, x); reubicar(id); cambio(); }
+  const reubicar = id => { if (id) { const i = show.items.findIndex(x => x.id === id); motor.i = i < 0 ? Math.min(motor.i, show.items.length - 1) : i; if (i < 0) motor.entrar(motor.i); } };
+  function cambio() { guardar(); pintar(); }
+  const campo = (t, el) => h('label', h('span', t), el);
+  const texto = (o, k, ph, max) => h('input', { type: 'text', value: o[k] || '', placeholder: ph || '', maxlength: max || 120, oninput: e => { o[k] = e.target.value; cambio(); } });
+  const lineas = (val, f, ph) => h('textarea', { rows: 4, placeholder: ph, value: val, oninput: e => { f(e.target.value.split('\n').map(x => x.trim()).filter(Boolean)); cambio(); } });
+  const INT = { '*risas': 'Risas', '*aplausos': 'Aplausos', '*redoble': 'Redoble', '*chan': 'Chan', '*grillos': 'Grillos', '*trombon': 'Trombón triste', '*fanfarria': 'Fanfarria', '*musica': 'Música de entrada' };
+  function elegir(o, k, tipos, vacio, alCambiar) {
+    const aud = tipos.includes('audio'), s = h('select', { onchange: async e => { if (e.target.value === '+') { const f = await pedirArchivos(tipos.map(t => ({ video: 'video/*', imagen: 'image/*', audio: 'audio/*' })[t]).join(',')); const [x] = await sumar(f); if (x) o[k] = x.id; } else o[k] = e.target.value; if (aud && o[k]) audio.cargar([o[k]]); (alCambiar || (() => {}))(); cambio(); editor(); } },
+      h('option', { value: '' }, vacio), aud && Object.keys(INT).map(x => h('option', { value: x }, INT[x])), Object.values(media).filter(m => tipos.includes(m.tipo)).map(m => h('option', { value: m.id }, m.nombre)), h('option', { value: '+' }, 'Elegir un archivo…')); s.value = o[k] || ''; if (o[k] && !s.value) s.append(h('option', { value: o[k], selected: true }, 'Falta este archivo')); return s;
+  }
+  const pedirArchivos = (acc, multi, carpeta) => new Promise(ok => { const i = h('input', { type: 'file', accept: acc || '', hidden: true }); i.multiple = !!multi; if (carpeta) i.webkitdirectory = true; i.onchange = () => { ok([...i.files]); i.remove(); }; i.oncancel = () => { ok([]); i.remove(); }; document.body.append(i); i.click(); });
+  async function sumar(files) { const ok = []; for (const f of files) { avisar('Cargando ' + f.name + '…'); try { const x = await NY.meter(f), { blob, ...r } = x; media[x.id] = r; if (x.mini) minis[x.id] = x.mini; ok.push(r); } catch (e) { avisar(f.name + ': ' + e.message, 1); } } if (ok.length === files.length && ok.length) avisar(ok.length > 1 ? ok.length + ' archivos cargados' : 'Archivo cargado'); return ok; }
+  const aItems = ms => ms.filter(m => m.tipo !== 'audio').map(m => Object.assign(NY.itemNuevo(m.tipo), { nombre: m.nombre, media: m.id }));
+  const insertar = its => { if (!its.length) return; const p = show.items.findIndex(x => x.id === sel), id = motor.item && motor.item.id; show.items.splice(p < 0 ? show.items.length : p + 1, 0, ...its); reubicar(id); sel = its[its.length - 1].id; selTecla = -1; cambio(); editor(); };
+  function editor() {
+    const p = $('editor'); if (!editando) return; const it = show.items.find(x => x.id === sel), k = show.teclas[selTecla], q = [];
+    if (it) {
+      const i = show.items.indexOf(it); q.push(h('h2', NY.TIPOS[it.tipo]));
+      if (['video', 'imagen', 'musica', 'negro'].includes(it.tipo)) q.push(campo('Nombre en la lista', texto(it, 'nombre', nom(it))));
+      if (it.tipo === 'video') q.push(campo('Video', elegir(it, 'media', ['video'], 'Elegí un video')), campo('Al terminar', sel1(it, 'fin', { logo: 'Mostrar el logo', seguir: 'Seguir solo con lo próximo', quieto: 'Quedar en el último cuadro', loop: 'Repetir' })), campo('Volumen de este video', h('input', { type: 'range', min: 0, max: 100, value: it.vol, oninput: e => { it.vol = +e.target.value; guardar(); emitir(); } })));
+      if (it.tipo === 'imagen') q.push(campo('Imagen', elegir(it, 'media', ['imagen'], 'Elegí una imagen')), campo('Texto al pie (opcional)', texto(it, 'texto')));
+      if (it.tipo === 'placa') q.push(campo('Título', texto(it, 'titulo')), campo('Debajo', texto(it, 'sub')));
+      if (it.tipo === 'bloque') q.push(campo('Nombre del bloque', texto(it, 'titulo')), h('p.suave', 'No sale al aire. En el Macrodeck, HOME muestra los bloques para saltar.'));
+      if (it.tipo === 'noticia') q.push(campo('Titular', texto(it, 'titulo')), campo('Foto', elegir(it, 'media', ['imagen'], 'Sin foto')));
+      if (it.tipo === 'elenco') q.push(campo('Arriba dice', texto(it, 'titulo', 'Con')), campo('Nombres, uno por línea', lineas(it.nombres.join('\n'), l => { it.nombres = l; }, 'Ana\nBeto')), campo('Segundos por nombre', num(it, 'seg', .6, 10, .1)));
+      if (it.tipo === 'premio') {
+        const nn = it.cands.length ? it.cands.map(c => c.n) : [...new Set(show.items.flatMap(x => x.nombres || []))];
+        const gan = h('div', h('input', { type: 'text', list: 'nn', maxlength: 60, value: it.ganador || '', placeholder: 'Escribí o elegí un nombre', oninput: e => { it.ganador = e.target.value; cambio(); } }), h('datalist', { id: 'nn' }, nn.map(n => h('option', { value: n }))));
+        q.push(campo('Premio', texto(it, 'titulo')), campo('Nominados, uno por línea (opcional)', h('textarea', { rows: 4, value: it.cands.map(c => c.n).join('\n'), oninput: e => { it.cands = e.target.value.split('\n').map(x => x.trim()).filter(Boolean).map(n => ({ n })); cambio(); }, onchange: () => editor() })),
+          h('label.chk', h('input', { type: 'checkbox', checked: !!it.voto, onchange: e => { it.voto = e.target.checked; cambio(); editor(); } }), h('span', 'Se desempata con votación en vivo (2 a 5 nominados)')), !it.voto && campo('Ganador', gan), campo('Foto del ganador (opcional)', elegir(it, 'foto', ['imagen'], 'Sin foto')), campo('Segundos de redoble (0 = espera GO)', num(it, 'seg', 0, 30, .5)));
+      }
+      if (it.tipo !== 'bloque') q.push(campo(it.tipo === 'premio' ? 'Música del ganador' : 'Música', elegir(it, 'musica', ['audio'], it.tipo === 'premio' ? 'Fanfarria' : 'Sin música')), campo('Sonido de la tecla Comodín acá', elegir(it, 'comodin', ['audio'], 'El de siempre')), campo('Nota para la cabina', h('textarea', { rows: 2, value: it.nota || '', placeholder: 'Ej.: esperar a que salude', oninput: e => { it.nota = e.target.value; cambio(); } })));
+      q.push(h('div.fila', h('button', { disabled: !i, onclick: () => mover(i, i - 1) }, 'Subir'), h('button', { disabled: i === show.items.length - 1, onclick: () => mover(i, i + 1) }, 'Bajar'), h('button', { onclick: () => insertar([Object.assign(JSON.parse(JSON.stringify(it)), { id: NY.id() })]) }, 'Duplicar'), h('button.peligro', { onclick: () => preguntar(`¿Borrar "${nom(it)}"?`, 'Borrar', () => { const id = motor.item && motor.item.id; show.items.splice(show.items.indexOf(it), 1); reubicar(id); sel = null; cambio(); editor(); }) }, 'Borrar')));
+    } else if (k) {
+      const c = () => { teclado(); mesa.mapa(show.teclas); }; let mt; const luego = () => { teclado(); clearTimeout(mt); mt = setTimeout(() => mesa.mapa(show.teclas), 1500); };
+      q.push(h('h2', 'Tecla ' + 'ABCDE'[selTecla % 5] + (selTecla < 5 ? 1 : 2)), campo('Nombre', h('input', { type: 'text', maxlength: 18, value: k.nombre, oninput: e => { k.nombre = e.target.value; luego(); guardar(); } })), campo('Qué hace', sel1(k, 'accion', NY.ACCIONES, () => { c(); editor(); })));
+      if (['sonido', 'mantener', 'comodin'].includes(k.accion)) q.push(campo('Sonido', elegir(k, 'sonido', ['audio'], 'Sin sonido')));
+      if (k.accion === 'mantener') q.push(campo('Al soltar', elegir(k, 'alSoltar', ['audio'], 'Nada')));
+      const res = h('div.iconos'), busca = t => { t = t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); res.replaceChildren(...Object.values(NY.iconos).filter(x => (x[1] + ' ' + x[0] + ' ' + x[3]).toLowerCase().includes(t)).slice(0, 40).map(x => h('button', { title: x[1], 'aria-label': x[1], onclick: () => { k.icono = x[0]; c(); guardar(); } }, NY.icono(x[0])))); };
+      q.push(campo('Ícono', h('input', { type: 'text', placeholder: 'Buscar: tambor, corona, fuego…', oninput: e => busca(e.target.value) })), res, h('p.suave', 'La pantalla de papel del Macrodeck tarda unos 15 segundos en redibujar: dejá las teclas listas antes del show.')); busca(k.icono || '');
+    } else q.push(h('h2', 'Editar el show'), h('p.suave', 'Elegí un momento de la lista o una tecla para cambiarla. También podés arrastrar videos, fotos y sonidos a esta ventana.'));
+    q.push(h('hr'), h('h3', 'Agregar'), h('div.fila', h('button.primario', { onclick: async () => insertar(aItems(await sumar(await pedirArchivos('video/*,image/*,audio/*', true)))) }, 'Videos y fotos'), Object.entries(NY.TIPOS).filter(([t]) => !['video', 'imagen'].includes(t)).map(([t, n]) => h('button', { onclick: () => insertar([NY.itemNuevo(t)]) }, n))),
+      det('Archivos', () => { const ms = Object.values(media); return ms.length ? ms.map(m => h('div.arch', h('span', m.nombre), h('small', m.tipo + (m.dur ? ' · ' + mmss(m.dur) : '') + ' · ' + (m.tam / 1048576).toFixed(1) + ' MB'), h('button', { onclick: () => preguntar(`¿Sacar "${m.nombre}" de la app? El original no se toca.`, 'Sacar', async () => { await db.borrar(m.id); delete media[m.id]; delete minis[m.id]; audio.olvidar(m.id); cambio(); editor(); }) }, 'Sacar'))) : h('p.suave', 'Sin archivos propios todavía.'); }),
+      det('Show', () => [campo('Nombre del show', texto(show, 'nombre', '', 60)), campo('Logo', elegir(show, 'logo', ['imagen'], 'Usar el nombre')), h('div.fila', h('button.primario', { onclick: exportar }, 'Guardar en una carpeta'), h('button', { onclick: () => cargar(true) }, 'Cargar carpeta'), h('button', { onclick: () => cargar(false) }, 'Cargar show.json')), h('p.suave', 'La carpeta lleva el show, los archivos y la app: sirve de respaldo en un pendrive.'), h('div.fila', h('button', { onclick: () => preguntar('¿Cambiar el show actual por el de prueba? Tus archivos quedan.', 'Cargar', prueba) }, 'Show de prueba'), h('button', { onclick: () => preguntar('¿Volver las 10 teclas a como venían?', 'Volver', () => { show.teclas = NY.teclasFabrica(); teclado(); mesa.mapa(show.teclas); cambio(); editor(); }) }, 'Teclas de fábrica'))]),
+      h('p.ver', 'New Year ' + version));
+    p.replaceChildren(...q.flat().filter(Boolean));
+  }
+  const abiertos = {}; const det = (t, f) => { const d = h('details', h('summary', t)); const ll = () => { d.append(...[f()].flat(3)); }; if (abiertos[t]) { d.open = true; ll(); } d.ontoggle = () => { abiertos[t] = d.open; if (d.open && d.children.length === 1) ll(); }; return d; };
+  const sel1 = (o, k, ops, f) => { const s = h('select', { onchange: e => { o[k] = e.target.value; cambio(); if (f) f(); } }, Object.entries(ops).map(([v, t]) => h('option', { value: v }, t))); s.value = o[k] || Object.keys(ops)[0]; return s; };
+  const num = (o, k, a, b, st) => h('input', { type: 'number', min: a, max: b, step: st, value: o[k], onchange: e => { o[k] = Math.max(a, Math.min(b, +e.target.value || 0)); e.target.value = o[k]; cambio(); } });
+  const version = document.querySelector('meta[name="app-version"]').content;
+  async function exportar() { if (!window.showDirectoryPicker) return avisar('Para guardar en carpeta hace falta Chrome', 1); try { const n = await NY.exportar(show, media, avisar); avisar('Listo: show guardado con ' + n + ' archivos'); } catch (e) { if (e.name !== 'AbortError') avisar('No se pudo guardar: ' + e.message, 1); } }
+  async function cargar(carpeta) { const f = await pedirArchivos(carpeta ? '' : '.json', false, carpeta); if (f.length) await cargarShow(f); }
+  async function cargarShow(files) { try { const r = await NY.importar(files, avisar); await poner(r.show); avisar(r.faltan.length ? 'Cargado, pero falta: ' + r.faltan.join(', ') : 'Show cargado', r.faltan.length); } catch (e) { avisar('No se pudo cargar: ' + e.message, 1); } }
+  async function poner(s) { media = {}; minis = {}; for (const m of await db.todas()) { const { blob, ...r } = m; media[m.id] = r; if (m.mini) minis[m.id] = m.mini; } show = s; motor = new NY.Motor(show); sel = null; selTecla = -1; audio.cortar(); audio.ponerVol(show.vol); vols(); teclado(); mesa.mapa(show.teclas); await db.guardar('show', JSON.parse(JSON.stringify(show))); precargar(); pintar(); editor(); }
+  async function prueba() { let v = Object.values(media).find(m => m.id === 'prueba'); if (!v) { const b = NY.dataBlob(NY.VIDEO_PRUEBA); v = await NY.meter(new File([b], 'Video de prueba.webm', { type: 'video/webm' }), 'prueba'); } await poner(NY.showPrueba('prueba')); avisar('Show de prueba listo: apretá GO'); }
+  const precargar = () => audio.cargar([...Object.keys(INT), ...show.teclas.flatMap(k => [k.sonido, k.alSoltar]), ...show.items.flatMap(i => [i.musica, i.comodin])].filter(x => x && (x[0] === '*' || media[x])));
+  addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
+  addEventListener('drop', async e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const f = [...e.dataTransfer.files]; if (!editando) return avisar('Para agregar archivos, abrí "Editar"'); if (f.length === 1 && /\.json$/i.test(f[0].name)) return preguntar('¿Cambiar el show actual por este?', 'Cargar', () => cargarShow(f)); insertar(aItems(await sumar(f))); });
+
+  // ---------------- Chequeo previo: prueba las cosas de verdad, no pregunta
+  async function chequeo() {
+    const d = h('dialog.chequeo', h('h2', 'Chequeo antes del show')), ul = h('ul'), fila = (ok, t, x) => ul.append(h('li.' + (ok === true ? 'ok' : ok === null ? 'warn' : 'mal'), h('b', ok === true ? '✓' : '!'), h('span', t), x || ''));
+    d.append(ul, h('div.fila', h('button', { onclick: () => { canal.postMessage(Object.assign(estado(), { e: { k: 'prueba', clave: 'prueba' }, tapa: null })); } }, 'Imagen de prueba'), h('button', { onclick: () => { audio.despertar(); sonar('*aplausos'); } }, 'Sonido de prueba'), h('button.primario', { onclick: () => d.close() }, 'Listo'))); d.onclose = () => { d.remove(); emitir(); }; document.body.append(d); d.showModal(); await audio.despertar().catch(() => {});
+    fila(pant ? (pant.completa ? true : null) : false, !pant ? 'La ventana del proyector no está abierta' : !pant.completa ? 'La ventana del proyector no está en pantalla completa' : 'Proyector en pantalla completa');
+    fila(screen.isExtended ? true : null, screen.isExtended ? 'Dos pantallas, en modo extendido' : 'Solo veo una pantalla: conectá el proyector y elegí "extender"');
+    fila(mesa.conectado ? true : null, mesa.conectado ? 'Macrodeck conectado' : 'Macrodeck sin conectar (podés seguir con el teclado)');
+    fila(audio.ctx.state === 'running', audio.ctx.state === 'running' ? 'Sonido activo. Tocá "Sonido de prueba" y fijate que salga por el parlante' : 'El sonido está frenado: hacé clic en la cabina');
+    if (bat.n != null) fila(bat.c || (bat.n > 60 ? null : false), bat.c ? 'Compu enchufada' : 'Compu sin cargador, batería ' + bat.n + '%');
+    const inc = show.items.filter(falta); fila(!inc.length && !!show.items.length, !show.items.length ? 'El show está vacío' : inc.length ? 'Sin completar: ' + inc.map(i => nom(i) + ' (' + falta(i).toLowerCase() + ')').join(', ') : show.items.filter(i => i.tipo !== 'bloque').length + ' momentos completos');
+    const usa = new Set([show.logo, ...show.items.flatMap(i => [i.media, i.musica, i.comodin, i.foto]), ...show.teclas.flatMap(k => [k.sonido, k.alSoltar])].filter(x => x && x[0] !== '*')), rotos = [];
+    for (const id of usa) { try { const m = await db.media(id); await NY.revisar(m.blob, m.tipo); } catch (e) { rotos.push(media[id] ? media[id].nombre : 'archivo perdido'); } }
+    fila(!rotos.length, rotos.length ? 'No andan en esta compu: ' + rotos.join(', ') : usa.size ? (usa.size > 1 ? usa.size + ' archivos abiertos y probados' : 'Archivo abierto y probado') : 'Sin archivos propios, solo sonidos de fábrica');
+    if (location.protocol !== 'file:') { const ok = await offline(); fila(ok, ok ? 'Anda sin internet' : 'Todavía no quedó guardada para andar sin internet: recargá la página con conexión'); }
+  }
+  async function offline() { try { const c = await caches.open('newyear-kit-v1'); for (const f of NY.APP) if (!await c.match(f)) await c.add(f); return !!(await navigator.serviceWorker.getRegistration()); } catch (e) { return false; } }
+
+  // ---------------- Armado de la ventana
+  const chip = (id, f) => h('button.chip', { id, onclick: f }, h('i'), h('span'));
+  const rango = (k, t) => h('label.vol', h('span', t), h('input', { id: 'v-' + k, type: 'range', min: 0, max: 100, value: show.vol[k], oninput: e => { show.vol[k] = +e.target.value; audio.ponerVol(show.vol); if (k === 'video') emitir(); guardar(); espejo(); } }));
+  const vols = () => ['efectos', 'musica', 'video'].forEach(k => { $('v-' + k).value = show.vol[k]; });
+  async function elegirSalida() {
+    let ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
+    if (!ds.some(d => d.label)) { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(t => t.stop()); ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput'); } catch (e) { return avisar('Sin ese permiso no puedo ver los parlantes: elegilo en el sonido de la compu', 1); } }
+    const d = h('dialog', h('h2', '¿Por dónde sale el sonido?'), h('p.suave', 'Si el parlante figura dos veces, no elijas "manos libres": suena a teléfono.'), h('div.col', [{ deviceId: '', label: 'La que use la compu' }, ...ds.filter(x => !['default', 'communications'].includes(x.deviceId))].map(x => h('button' + (x.deviceId === salidaId ? '.primario' : ''), { onclick: async () => { try { await audio.salida(x.deviceId); salidaId = x.deviceId; localStorage.setItem('ny_salida', salidaId); emitir(); d.close(); sonar('*chan'); } catch (e) { avisar('Esa salida no responde', 1); } } }, x.label || 'Salida')))); d.onclose = () => d.remove(); document.body.append(d); d.showModal();
+  }
+  document.body.replaceChildren(
+    h('header', h('h1', 'New Year'), chip('c-pant', () => pant ? completar() : abrirPantalla()), chip('c-mesa', () => { audio.despertar(); if (mesa.conectado) return preguntar('¿Desconectar el Macrodeck?', 'Desconectar', () => mesa.desconectar()); if (!MD.BleTransport.disponible()) return avisar('Este navegador no tiene Bluetooth: usá Chrome', 1); mesa.conectar().catch(() => {}); }), h('span.chip', { id: 'c-bat' }, h('i'), h('span')), h('div.crece'), h('button', { onclick: elegirSalida }, 'Parlante'), h('button', { onclick: chequeo }, 'Chequeo'), h('button', { id: 'b-edit', 'aria-pressed': 'false', onclick: () => { editando = !editando; document.body.classList.toggle('editando', editando); $('b-edit').textContent = editando ? 'Volver al show' : 'Editar'; $('b-edit').setAttribute('aria-pressed', editando); lista(); marcar(); editor(); } }, 'Editar'), h('div.reloj', h('b', { id: 'crono', title: 'Tiempo de show (clic para poner en cero)', onclick: () => preguntar('¿Volver al principio del show y poner el reloj en cero?', 'Volver', () => { audio.cortar(); motor = new NY.Motor(show); otra++; alEntrar(); pintar(); }) }), h('small', { id: 'hora' }))),
+    h('main', h('ol', { id: 'lista' }),
+      h('section.medio', h('div.mons', h('figure', h('figcaption', h('b.rojo', 'Al aire'), h('span', { id: 'aire-n' }), h('em', { id: 'aire-t' })), h('div.mon', { id: 'aire' }), h('div.prog', h('i', { id: 'aire-p' }))), h('figure', h('figcaption', h('b', 'Sigue'), h('span', { id: 'sigue-n' })), h('div.mon', { id: 'sigue' }))),
+        h('p', { id: 'nota' }), h('button', { id: 'go', onclick: () => { audio.despertar(); hacer('go'); } }, 'GO'),
+        h('div', { id: 'teclas' }), h('div', { id: 'voto', hidden: true }), h('div.vols', rango('efectos', 'Efectos'), rango('musica', 'Música'), rango('video', 'Videos'), h('div.vu', h('i', { id: 'vu' })))),
+      h('aside', { id: 'editor' })), h('div', { id: 'aviso', role: 'status' }));
+  teclado(); pintar();
+  if (navigator.locks) navigator.locks.request('ny-cabina', { ifAvailable: true }, l => l ? new Promise(() => {}) : avisar('New Year ya está abierta en otra ventana: cerrá una, se pisan', 1)).catch(() => {});
+  addEventListener('pointerdown', () => { audio.despertar(); if (salidaId) audio.salida(salidaId).catch(() => {}); precargar(); }, { once: true });
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  if (location.protocol !== 'file:' && navigator.serviceWorker) navigator.serviceWorker.register('sw.js').then(offline).catch(() => {});
+  if (!guardado) await prueba().catch(() => avisar('No se pudo cargar el show de prueba', 1));
+  NY.enShow = () => !!pant || editando || mesa.conectado || audio.sonando > 0;   // con el show armado no se actualiza sola: seria un papelon
+  NY.dep = { get motor() { return motor; }, get show() { return show; }, mesa, hacer, tecla };
+};
