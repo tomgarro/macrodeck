@@ -5,7 +5,7 @@ NY.iniciarPantalla = function () {
   document.body.className = 'es-pantalla'; document.title = 'New Year · Pantalla';
   const base = h('div.capas'), tapa = h('div.tapa'), ayuda = h('button.ayuda', { onclick: () => completa() }, 'Llevá esta ventana al proyector y hacé clic para pantalla completa');
   document.body.replaceChildren(base, tapa, ayuda);
-  let act = null, e = null, turno = 0, timers = [], volV = 1, salida = '', tapada = null, listo = {};
+  let act = null, e = null, turno = 0, timers = [], volV = 1, salida = '', tapada = null, listo = {}, fun = 0;
   const decir = m => canal.postMessage(Object.assign({ de: 'pantalla' }, m));
   const completa = o => document.documentElement.requestFullscreen(o).catch(() => {});
   document.addEventListener('dblclick', () => document.fullscreenElement ? document.exitFullscreen() : completa());
@@ -28,7 +28,7 @@ NY.iniciarPantalla = function () {
     }
   }
   async function mostrar(n) {
-    if (e && n.clave === e.clave && n.k === 'voto' && act) { e = n; NY.votos(act, n); return; }
+    if (e && n.clave === e.clave && n.k === 'voto') { e = n; if (act && act.clave === n.clave) NY.votos(act, n); return; }
     if (e && n.clave === e.clave && !n.otra) return;
     e = n; const yo = ++turno; timers.forEach(clearTimeout); timers = [];
     const p = NY.dibujar(n), v = p.video;
@@ -41,21 +41,24 @@ NY.iniciarPantalla = function () {
       await new Promise(ok => { if (v.readyState >= 2) return ok(); v.onloadeddata = ok; setTimeout(ok, 1500); });   // el anterior sigue en pantalla hasta que haya un cuadro: nunca se ve negro
       if (yo !== turno) return;
     }
-    const viejas = [...base.children]; base.append(p); act = p; void p.offsetWidth; p.classList.add('ve');
+    const fotos = [...p.querySelectorAll('img')].map(i => i.lista).filter(Boolean);      // igual con las placas en imagen: entran recien cuando estan listas
+    if (fotos.length) { await Promise.race([Promise.all(fotos), new Promise(ok => setTimeout(ok, 1500))]); if (yo !== turno) return; }
+    const viejas = [...base.children]; base.append(p); act = p; p.clave = n.clave; if (n.k === 'voto') NY.votos(p, e);   // los votos que entraron mientras cargaba
+    void p.offsetWidth; p.classList.add('ve');
     viejas.forEach(x => { if (x.video) { const vv = x.video, v0 = vv.volume; let k = 0; const f = setInterval(() => { vv.volume = Math.max(0, v0 * (1 - ++k / 8)); if (k >= 8) { clearInterval(f); vv.pause(); } }, 40); } });
     setTimeout(() => viejas.forEach(x => { if (x.video) { x.video.onended = null; x.video.removeAttribute('src'); x.video.load(); } x.remove(); }), 480);
     if (v) tocar(v);
-    if (n.k === 'elenco') elenco(p, n);
+    if (n.k === 'elenco' && !n.fondo) elenco(p, n);
     if (n.k === 'ganador' && !calmo) confeti(p);
   }
   function elenco(p, n) {
     const l = n.nombres || [], caja = p.querySelector('.nom'), s = Math.max(.6, +n.seg || 1.6) * 1000;
-    l.forEach((x, i) => timers.push(setTimeout(() => { caja.className = 'nom'; void caja.offsetWidth; caja.textContent = x; caja.classList.add('entra'); }, 500 + i * s)));
-    timers.push(setTimeout(() => { caja.className = 'lista entra'; caja.textContent = l.join(' · '); }, 500 + l.length * s));
+    l.forEach((x, i) => timers.push(setTimeout(() => { caja.classList.remove('entra'); void caja.offsetWidth; NY.escribir(caja, x); caja.classList.add('entra'); }, 500 + i * s)));
+    timers.push(setTimeout(() => { caja.classList.remove('entra'); void caja.offsetWidth; NY.escribir(caja, l, { ren: 5, max: 100 }); caja.classList.add('entra'); }, 500 + l.length * s));
   }
   function confeti(p) {
     const c = h('canvas.confeti'), W = c.width = 1280, H = c.height = 720, x = c.getContext('2d'); p.append(c);
-    const col = ['#d4af37', '#f6e27a', '#fff6d0', '#8c6a1a'], ps = Array.from({ length: 170 }, () => ({ x: Math.random() * W, y: -Math.random() * H, v: 2.5 + Math.random() * 4, a: Math.random() * 6, r: .04 + Math.random() * .1, w: 6 + Math.random() * 9, c: col[Math.random() * 4 | 0] }));
+    const col = ['#d4af37', '#e8c773', '#151512', '#8c6a1a'], ps = Array.from({ length: 170 }, () => ({ x: Math.random() * W, y: -Math.random() * H, v: 2.5 + Math.random() * 4, a: Math.random() * 6, r: .04 + Math.random() * .1, w: 6 + Math.random() * 9, c: col[Math.random() * 4 | 0] }));
     const t0 = performance.now(); let ant = t0;
     (function paso(t) {
       if (!p.isConnected || t - t0 > 9000) return c.remove();
@@ -65,7 +68,9 @@ NY.iniciarPantalla = function () {
     })(t0);
   }
   function tapar(t, esc) {
-    tapada = t; tapa.replaceChildren(); tapa.className = 'tapa' + (t ? ' ve' : '');
+    const an = tapada; tapada = t; if (t) tapa.replaceChildren(); tapa.className = 'tapa' + (t ? ' ve' : '') + (t === 'negro' || an === 'negro' ? ' lenta' : '');   // el negro entra y sale con fundido
+    clearInterval(fun); const va = act && act.video;
+    if (t === 'negro' && !an && va && !va.paused) { const v0 = va.volume; let k = 0; fun = setInterval(() => { va.volume = Math.max(0, v0 * (1 - ++k / 20)); if (k >= 20) { clearInterval(fun); va.pause(); } }, 50); return; }
     if (t === 'logo') { const l = NY.dibujar(esc); l.classList.add('ve'); tapa.append(l); }
     const v = act && act.video; if (v) { if (t) v.pause(); else if (!v.ended) tocar(v); }
   }

@@ -1,16 +1,49 @@
-// escena.js - Dibuja un momento del show. Lo usan el proyector (grande) y las dos vistas previas de la cabina (chicas): todo se mide en % del cuadro.
+// escena.js - Dibuja un momento del show. Lo usan el proyector (grande) y las dos vistas previas de la cabina (chicas).
+// Las placas son un fondo de 1920x1080 (fondos/*.jpg) con el texto encima: todo se ubica en pixeles de ese lienzo y se pasa a % del cuadro.
 window.NY = window.NY || {};
 (function (NY) {
   const { h } = NY;
-  const img = (id, cls) => { const i = h('img.' + cls, { alt: '' }); if (id) NY.db.url(id).then(u => { i.src = u; }, () => i.remove()); return i; };
-  const deco = () => h('div.deco', h('i'), h('i'), h('i'), h('i'));
-  const largo = (t, clase) => clase + (String(t || '').length > 26 ? '.xl' : String(t || '').length > 14 ? '.l' : '');
-  const T = (t, clase) => h('div.' + largo(t, clase), String(t || ''));
+  const img = (id, cls) => { const i = h('img.' + cls, { alt: '' }); if (id) i.lista = NY.db.url(id).then(u => { i.src = u; return i.decode(); }).catch(() => i.remove()); return i; };
+  // Las frases y dibujos de cada show no van aca: la app se publica en una web abierta. Llegan con el show, como filminas
+
+  // ---- Fondos: se cargan al abrir y quedan en memoria, asi ninguna placa entra a medio dibujar
+  const FONDOS = ['portada', 'premio', 'panel', 'redoble', 'ganador'], guardadas = [];
+  NY.fondosListos = Promise.all(FONDOS.map(n => { const i = new Image(); i.src = 'fondos/' + n + '.jpg'; guardadas.push(i); return i.decode().then(() => true, () => false); }));
+  const fondo = n => h('img.fondo', { src: 'fondos/' + n + '.jpg', alt: '' });
+
+  // ---- Texto que se achica solo hasta entrar en su caja, en 1 o mas renglones parejos
+  const lapiz = document.createElement('canvas').getContext('2d'), LETRA = { lime: '400 100px Limelight', jose: '700 100px Josefin' };
+  const ancho = (t, l) => { lapiz.font = LETRA[l]; return lapiz.measureText(t).width / 100; };
+  function partir(pal, sep, n, l) {      // reparte las palabras en n renglones con el mas largo lo mas corto posible
+    const m = pal.length, W = (a, b) => ancho(pal.slice(a, b).join(sep), l), mejor = [[0, []]];
+    for (let j = 1; j <= m; j++) mejor[j] = [W(0, j), [0]];
+    for (let k = 2; k <= n; k++) { const nu = []; for (let j = k; j <= m; j++) for (let i = k - 1; i < j; i++) { const v = Math.max(mejor[i][0], W(i, j)); if (!nu[j] || v < nu[j][0]) nu[j] = [v, [...mejor[i][1], i]]; } for (let j = 0; j <= m; j++) mejor[j] = nu[j] || mejor[j]; }
+    const [w, c] = mejor[m]; return { w, r: c.map((a, i) => pal.slice(a, c[i + 1]).join(sep)) };
+  }
+  function ajustar(el) {
+    const { pal, sep, w, a, max, l, ren } = el.ny; let mejor = null;
+    if (pal.length) for (let n = 1; n <= Math.min(ren, pal.length); n++) { const p = partir(pal, sep, n, l), t = Math.min(max, w / p.w, a / n / 1.12); if (!mejor || t > mejor.t * 1.08) mejor = { t, r: p.r }; }
+    el.replaceChildren(...(mejor ? mejor.r.map(x => h('div', x)) : [])); if (mejor) el.style.fontSize = mejor.t / 19.2 + 'cqw';
+  }
+  const lugar = (x, y, w, a) => `left:${x / 19.2}%;top:${y / 10.8}%;width:${w / 19.2}%;height:${a / 10.8}%`;
+  // caja centrada en 960: y = arriba, w = ancho, a = alto, max = tamano mayor (pixeles de 1920x1080)
+  function T(t, cls, y, w, a, max, o = {}) {
+    const el = h('div.tx.' + cls, { style: lugar(960 - w / 2, y, w, a) }); el.ny = { w, a, max, l: cls.split('.')[0], ren: o.ren || 1 }; NY.escribir(el, t); return el;
+  }
+  NY.escribir = (el, t, ren) => { const lista = Array.isArray(t); Object.assign(el.ny, { pal: lista ? t.filter(Boolean) : String(t || '').split(/\s+/).filter(Boolean), sep: lista ? ' · ' : ' ' }); if (ren) Object.assign(el.ny, ren); ajustar(el); };
+  Promise.all(Object.values(LETRA).map(f => document.fonts.load(f, 'Añ'))).then(() => document.querySelectorAll('.tx').forEach(el => el.ny && ajustar(el)), () => {});
+  const dibujo = (e, cx, cy, r) => e.foto ? Object.assign(img(e.foto, 'dib'), { style: lugar(cx - r, cy - r, 2 * r, 2 * r) }) : null;
+
   // o.mini = vista previa: sin video, sin animacion. o.minis = miniaturas por id
   NY.dibujar = function (e, o = {}) {
-    const p = h('div.pan.k-' + e.k);
+    const p = h('div.pan.k-' + e.k), lienzo = h('div.lienzo');
     if (o.mini) p.classList.add('mini');
-    const add = (...x) => p.append(...x.filter(Boolean));
+    const add = (...x) => p.append(...x.filter(Boolean)), placa = (n, ...x) => { p.classList.add('placa'); lienzo.append(fondo(n), ...x.filter(Boolean)); p.append(lienzo); };
+    // Placa hecha afuera (imagen de 1920x1080): se muestra tal cual y la app solo escribe lo que cambia en vivo
+    const suya = (...x) => { p.classList.add('placa'); lienzo.append(img(e.fondo, 'fondo'), ...x.filter(Boolean)); p.append(lienzo); };
+    const rotulo = t => est.titulo && tinta(T(t, 'lime', est.titulo.y || 150, 1100, 120, 100, { ren: 2 }), est.titulo.color);
+    const tinta = (el, c) => { if (c) el.style.color = c; return el; }, est = e.estilo || {};
+    const barras = () => tinta(h('div.barras' + (e.cands.length > 5 ? '.muchas' : ''), { style: lugar(230, (est.voto || {}).y || 410, 1460, 540) }, e.cands.map((c, i) => h('div.barra', h('b', NY.LETRAS[i]), h('span.n', c.n), h('div.riel', h('div.lleva')), h('em', '0')))), (est.voto || {}).color);
     switch (e.k) {
       case 'negro': break;
       case 'video':
@@ -18,23 +51,29 @@ window.NY = window.NY || {};
         else { const v = h('video.lleno', { playsInline: true, preload: 'auto' }); v.loop = e.fin === 'loop'; add(v); p.video = v; }
         break;
       case 'imagen': add(e.media ? img(e.media, 'lleno') : h('div.falta', 'Falta elegir la imagen'), e.texto && h('div.epigrafe', e.texto)); break;
-      case 'placa': add(deco(), h('div.centro', T(e.titulo, 'tit'), h('div.raya'), e.sub && h('div.sub', e.sub))); break;
-      case 'noticia': add(h('div.noti', h('div.noti-foto', e.media ? img(e.media, 'lleno') : h('span', '★')), h('div.noti-txt', h('b', 'ÚLTIMO MOMENTO'), T(e.titulo, 'noti-tit')))); break;
-      case 'elenco': add(deco(), h('div.centro.elen', h('div.sub', e.titulo || ''), o.mini ? h('div.lista', (e.nombres || []).join(' · ')) : h('div.nom'))); break;
-      case 'nominados': add(deco(), h('div.centro', h('div.sub', 'Premio'), T(e.titulo, 'tit'), h('div.raya'), h('div.nomis', e.nombres.map((n, i) => h('span', { style: '--i:' + i }, n))))); break;
+      case 'placa': if (e.fondo) { suya(); break; } placa('portada', T(e.titulo, 'lime.oro', 445, 1160, 170, 150, { ren: 2 }), T(e.sub, 'lime', 795, 1260, 150, 96, { ren: 2 })); break;
+      case 'noticia': placa('panel', T('Último momento', 'lime', 143, 640, 84, 84), h('div.foto', { style: lugar(230, 370, 600, 560) }, e.media ? img(e.media, 'lleno') : h('span', '★')), Object.assign(T(e.titulo, 'jose', 370, 800, 560, 92, { ren: 6 }), { style: lugar(890, 370, 800, 560) })); p.querySelectorAll('.tx').forEach(ajustar); break;
+      case 'elenco': if (e.fondo) { suya(); break; } placa('panel', T(e.titulo, 'lime', 143, 640, 84, 84), o.mini ? T(e.nombres || [], 'lime.nom', 400, 1500, 480, 100, { ren: 5 }) : T('', 'lime.nom', 400, 1500, 480, 250)); break;
+      case 'premio': if (e.fondo) { suya(); break; } placa('premio', dibujo(e, 960, 260, 109), T(e.titulo, 'lime', 577, 940, 156, 132, { ren: 2 })); break;
+      case 'nominados': if (e.fondo) { suya(); break; } placa('panel', T(e.titulo, 'lime', 135, 640, 100, 84, { ren: 2 }), T('Nominados', 'jose', 332, 1200, 58, 48), T(e.nombres || [], 'lime.entra', 430, 1500, 480, 130, { ren: 4 })); break;
       case 'voto':
-        add(deco(), h('div.centro.voto', h('div.sub', e.ronda > 1 ? '¡Empate! Se vota de nuevo' : 'Votación en vivo'), T(e.titulo, 'tit2'),
-          h('div.barras', e.cands.map((c, i) => h('div.barra', h('b', NY.LETRAS[i]), h('span.n', c.n), h('div.riel', h('div.lleva')), h('em', '0'))))));
+        if (e.fondo) { suya(rotulo(e.titulo), e.ronda > 1 && T('¡Empate! Se vota de nuevo', 'jose.empate', 352, 1000, 54, 44), barras()); NY.votos(p, e); break; }
+        placa('panel', T(e.titulo, 'lime', 135, 640, 100, 84, { ren: 2 }), T(e.ronda > 1 ? '¡Empate! Se vota de nuevo' : 'Votación en vivo', 'jose', 332, 1200, 58, 48),
+          barras());
         NY.votos(p, e); break;
-      case 'redoble': add(deco(), h('div.focos', h('i'), h('i')), h('div.centro', h('div.sub', e.titulo), h('div.tit.l.late', 'Y el premio es para…'))); break;
-      case 'ganador': add(deco(), h('div.centro.gana' + (e.foto ? '.confoto' : ''), e.foto && img(e.foto, 'foto'), h('div', h('div.sub', e.titulo), T(e.ganador || '…', 'tit'), h('div.raya')))); break;
+      case 'redoble': placa('redoble', h('div.penumbra'), T(e.titulo, 'jose.oro', 452, 1180, 54, 46), T('Y el premio es para…', 'lime.oro.late', 512, 1180, 118, 108)); break;
+      case 'ganador': if (e.fondo) { const g = est.ganador || {}; suya(rotulo(e.titulo), tinta(T(e.ganador || '…', 'lime.gana', g.y == null ? 440 : g.y, g.w || 1200, g.a || 200, 190), g.color || '#111')); break; } placa('ganador', dibujo(e, 960, 217, 84), T(e.ganador || '…', 'lime.oro.gana', 507, 1120, 186, 190), T(e.titulo, 'lime', 843, 1300, 76, 66)); break;
       case 'prueba': add(h('div.prueba', h('div.centro', h('div.tit', 'New Year'), h('div.sub', 'Si ves los cuatro bordes dorados completos, el proyector está bien')))); break;
-      default: add(e.logo ? img(e.logo, 'logo') : null, !e.logo && deco(), !e.logo && h('div.centro', T(e.nombre, 'tit'), h('div.raya'), h('div.sub', 'New Year')));
+      default: {
+        if (e.logo) { add(img(e.logo, 'logo')); break; }
+        const m = /^(.*\S)\s+(\d{4})$/.exec(e.nombre || '') || [0, e.nombre, ''];      // "Mi show 2026": el ano va abajo
+        placa('portada', T(m[1], 'lime.oro', 445, 1160, 170, 150, { ren: 2 }), T(m[2], 'lime', 795, 1260, 150, 110));
+      }
     }
     return p;
   };
   NY.votos = function (p, e) {
     const max = Math.max(5, ...e.cands.map(c => c.v)), top = Math.max(1, ...e.cands.map(c => c.v));
-    p.querySelectorAll('.barra').forEach((b, i) => { const c = e.cands[i]; if (!c) return; b.querySelector('.lleva').style.width = 100 * c.v / max + '%'; b.querySelector('em').textContent = c.v; b.classList.toggle('va', c.v === top); });
+    p.querySelectorAll('.barra').forEach((b, i) => { const c = e.cands[i]; if (!c) return; b.querySelector('.lleva').style.transform = 'scaleX(' + c.v / max + ')'; b.querySelector('em').textContent = c.v; b.classList.toggle('va', c.v === top); });
   };
 })(window.NY);

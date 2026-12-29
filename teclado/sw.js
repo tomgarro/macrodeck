@@ -1,6 +1,6 @@
 // sw.js de la PWA del teclado (/macrodeck/teclado/). Guarda la app para abrir sin internet y muestra los avisos push.
 // OJO: solo toca sus propias caches ("teclado-..."): la app de D&D vive en el mismo sitio y tiene las suyas.
-const V = 'teclado-v2';
+const V = 'teclado-v3';
 const ARCHIVOS = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/badge-96.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(ARCHIVOS)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {

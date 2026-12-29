@@ -5,7 +5,7 @@ window.NY = window.NY || {};
   const bits = id => { const x = iconos[id]; return x ? Uint8Array.from(x[4].match(/../g), b => parseInt(b, 16)) : null; };
   NY.iconos = iconos;
   NY.icono = (id, color) => { const c = NY.h('canvas.ico', { width: 24, height: 24 }), b = bits(id), x = c.getContext('2d'); if (b) { x.fillStyle = color || '#ebebeb'; for (let j = 0; j < 24; j++) for (let i = 0; i < 24; i++) if (b[j * 3 + (i >> 3)] & (0x80 >> (i & 7))) x.fillRect(i, j, 1, 1); } return c; };
-  const GLIFO = { mantener: 'mantener', cortar: 'silenciar' };
+  const GLIFO = { mantener: 'mantener', cortar: 'silenciar', callar: 'silenciar' };
   NY.Mesa = class {
     constructor(on) {
       this.on = on; this.t = new MD.BleTransport(); this.ult = {}; this.bat = -1;
@@ -23,7 +23,7 @@ window.NY = window.NY || {};
     get conectado() { return this.t.conectado; }
     conectar() { return this.t.conectar(); }
     desconectar() { this.t.desconectar(); }
-    mapa(teclas) { this.teclas = teclas; if (this.t.conectado && teclas) this.t.sendVarias(P.tramasMapa(teclas.map(k => k.accion === 'nada' ? null : { nombre: k.nombre, tipo: GLIFO[k.accion] || 'una_vez', icono: bits(k.icono) }))); }
+    mapa(teclas) { this.teclas = teclas; if (this.t.conectado && teclas) this.t.sendVarias(P.tramasMapa(teclas.map(k => k.accion === 'nada' ? null : { nombre: k.nombre, tipo: k.accion === 'musical' ? k.modo : GLIFO[k.accion] || 'una_vez', icono: bits(k.icono) }))); }
     // Solo se manda lo que cambio: el Bluetooth queda libre para que las teclas respondan al toque
     _si(k, v, f) { const s = JSON.stringify(v); if (!this.t.conectado || this.ult[k] === s) return; this.ult[k] = s; this.t.sendVarias(f()); }
     mostrar({ leds, oled, titulo, atajos, atajo, bat, cargando, vol }) {

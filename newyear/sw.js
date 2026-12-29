@@ -5,7 +5,8 @@
    - Generic Web Push: shows what tom-push sends, with the app's own icon and badge. */
 const APP = 'newyear';                       // short app id, same as app.json "id"
 const CACHE = APP + '-kit-v1';
-const SHELL = ['./', 'index.html', 'app.css', 'app.json', 'manifest.webmanifest', 'sw.js', 'tom-update.js', 'fonts/limelight.woff2', 'fonts/josefin.woff2', 'fonts/josefin-700.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png', 'js/protocolo.js', 'js/transporte.js', 'js/iconos_datos.js', 'js/sonidos_datos.js', 'js/base.js', 'js/motor.js', 'js/audio.js', 'js/escena.js', 'js/pantalla.js', 'js/mesa.js', 'js/archivos.js', 'js/cabina.js', 'js/arranque.js'];   // igual que NY.APP en js/archivos.js
+const SHELL = ['./', 'index.html', 'app.css', 'app.json', 'manifest.webmanifest', 'sw.js', 'tom-update.js', 'fonts/limelight.woff2', 'fonts/josefin.woff2', 'fonts/josefin-700.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png', 'js/protocolo.js', 'js/transporte.js', 'js/iconos_datos.js', 'js/sonidos_datos.js', 'js/base.js', 'js/motor.js', 'js/audio.js', 'js/escena.js', 'js/pantalla.js', 'js/mesa.js', 'js/archivos.js', 'js/cabina.js', 'js/arranque.js',
+  'fondos/portada.jpg', 'fondos/premio.jpg', 'fondos/panel.jpg', 'fondos/redoble.jpg', 'fondos/ganador.jpg'];   // igual que NY.APP en js/archivos.js
 const TIMEOUT = 3000;
 
 self.addEventListener('install', (e) => {

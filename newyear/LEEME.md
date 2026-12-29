@@ -1,6 +1,6 @@
 # New Year · cabina para shows en vivo
 
-Español rioplatense. Cabina con estética Grafito; lo que sale al aire es art déco dorado sobre negro. Solo compu (Chrome en Mac o Windows): necesita dos ventanas y Web Bluetooth.
+Español rioplatense. Cabina con estética Grafito; lo que sale al aire usa la estética de los certificados: marfil, negro y dorado, sobre los fondos de `fondos/`. Solo compu (Chrome en Mac o Windows): necesita dos ventanas y Web Bluetooth.
 
 ```mermaid
 flowchart LR
@@ -18,11 +18,22 @@ flowchart LR
 | `js/motor.js` | la lógica (momentos, fases, votos), sin pantalla: se prueba con `herramientas/newyear_test.js` |
 | `js/cabina.js` | la interfaz del técnico, teclas, edición y chequeo |
 | `js/pantalla.js`, `js/escena.js` | el proyector y cómo se dibuja cada momento (también las vistas previas) |
+| `fondos/*.jpg` | 5 fondos vacíos de 1920x1080. El texto lo pone `escena.js`; el dibujo de un premio, si hay, es la `foto` del premio |
 | `js/audio.js` | efectos, redoble, música, tono que mantiene despierto al parlante Bluetooth |
 | `js/mesa.js` | qué se le manda al Macrodeck |
 | `js/archivos.js` | cargar archivos, guardar y cargar carpeta. `NY.APP` lista los archivos de la app: **igual que `SHELL` en `sw.js`** |
 | `js/protocolo.js`, `transporte.js`, `iconos_datos.js` | copias de `app-dnd/js/`: si cambian allá, copiarlas |
 | `js/sonidos_datos.js` | sonidos y video de prueba, hechos por código (`herramientas/newyear_sonidos.py`) |
+
+Orden de un premio: premio, nominados (si hay), votación (si `voto`), redoble (si `redoble`), ganador y filmina base (`show.logo`). Volver retrocede filmina por filmina.
+
+Filminas numeradas (`tipo: 'filmina'`): `num` es el lugar en el show y sale del nombre del archivo (`1.png`, `2.mp4`). Se muestran tal cual. La que falta se saltea; una `base` que falta repite la anterior; dos bases seguidas cuentan como una. Un número no previsto entra en su lugar. Los debates (`premio` con `directo` y `nums: [votación, ganador]`) los dibuja la app; si llega un archivo con uno de esos números, lo usa de fondo. `plan` son los segundos previstos y `show.total` el largo del show; la filmina con `cierre` es el colchón. `crono` pone una cuenta regresiva solo en la cabina (los nominados de cada debate, 90 s): sin sonido, y al terminar sigue en positivo.
+
+Placas propias (1920x1080): `show.logo`, `item.placas.{premio,nominados,voto,ganador}` y `item.fondo` en placa y elenco. Encima la app solo escribe el ganador y las barras; `show.estilo.ganador` ({y,w,a,color}) y `show.estilo.voto` ({y,color}) ajustan ese texto. Con `show.estilo.titulo` ({y,color}) la app escribe también el nombre del premio, para usar una misma placa vacía en todos los debates.
+
+Teclas de fábrica: A1 filmina pasada, B1 siguiente, C1 fundido a negro y vuelta, D1 VOT A, E1 VOT B, A2-D2 musicales, E2 apaga los sonidos con fundido, sin tocar pantalla, votación ni avance automático (también se puede pasar a musical). En la votación, D1 suma al primer nominado y E1 al segundo; Filmina pasada deshace el último voto. La votación admite hasta 7: del tercero en adelante se suma con los botones + de la cabina.
+
+Tecla musical (`accion: 'musical'`): `modo` (una_vez, loop, intro_loop, mantener, azar, secuencia), `sonidos`, `vol` (0-150), `entrada` y `salida` en segundos, `retoque`, `grupo` y `alSoltar`. Los archivos de más de 6 MB suenan en directo, salvo en intro_loop.
 
 Reglas:
 - **Versión** en `index.html` (meta) y `app.json`, iguales. Se actualiza sola, salvo con el proyector abierto, el Macrodeck conectado o editando.

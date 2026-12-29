@@ -20,7 +20,7 @@ window.NY = window.NY || {};
   };
   NY.id = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   NY.mmss = s => { s = Math.max(0, Math.round(s || 0)); const m = Math.floor(s / 60); return (m >= 60 ? Math.floor(m / 60) + ':' + String(m % 60).padStart(2, '0') : m) + ':' + String(s % 60).padStart(2, '0'); };
-  NY.LETRAS = ['A', 'B', 'C', 'D', 'E'];
+  NY.LETRAS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];   // hasta 7 candidatos por votacion
 
   // ---- Base de datos: 'media' (archivos) y 'kv' (el show y ajustes)
   let abierta;
@@ -55,41 +55,54 @@ window.NY = window.NY || {};
 
   // ---- Teclas de fabrica (A1..E1, A2..E2)
   NY.ACCIONES = {
-    go: 'GO (lo que sigue)', volver: 'Volver', negro: 'Pantalla negra', logo: 'Logo', cortar: 'Cortar todo',
-    sonido: 'Sonido (una vez)', mantener: 'Sonido mientras se mantiene', comodin: 'Comodín del momento', nada: 'Nada',
+    go: 'Filmina siguiente', volver: 'Filmina pasada', negro: 'Fundido a negro (y vuelta)', votoA: 'Votar al primero (VOT A)', votoB: 'Votar al segundo (VOT B)', musical: 'Musical', logo: 'Logo', cortar: 'Cortar todo y mostrar el logo', callar: 'Apagar los sonidos con fundido',
+    comodin: 'Comodín del momento', nada: 'Nada',
+  };
+  // Teclas musicales: los mismos modos y opciones que la app de D&D
+  NY.MODOS = { una_vez: 'Una vez', loop: 'Loop (un toque prende, otro apaga)', intro_loop: 'Intro + loop', mantener: 'Mantener (suena mientras apretás)', azar: 'Al azar, de una lista', secuencia: 'Secuencia (cada toque, el siguiente)' };
+  NY.RETOQUES = { superponer: 'Suena encima', reiniciar: 'Empieza de nuevo', ignorar: 'No hace nada hasta que termine' };
+  NY.GRUPOS = { no: 'No', g1: 'Sí, los del grupo 1', g2: 'Sí, los del grupo 2' };
+  NY.musical = o => {
+    const n = (x, d, a, b) => x == null || x === '' || !isFinite(x) ? d : Math.max(a, Math.min(b, +x)), k = Object.assign({ accion: 'musical', icono: 'nota' }, o);
+    if (!NY.MODOS[k.modo]) k.modo = 'una_vez'; if (!NY.RETOQUES[k.retoque]) k.retoque = 'superponer'; if (!NY.GRUPOS[k.grupo]) k.grupo = 'no';
+    k.sonidos = (Array.isArray(k.sonidos) ? k.sonidos : []).filter(x => x && typeof x === 'string'); k.vol = n(k.vol, 100, 0, 150); k.entrada = n(k.entrada, 0, 0, 20); k.salida = n(k.salida, .4, 0, 20); k.alSoltar = k.alSoltar || '';
+    return k;
   };
   NY.teclasFabrica = () => [
-    { nombre: 'GO', accion: 'go', icono: 'play' }, { nombre: 'Volver', accion: 'volver', icono: 'anterior' },
-    { nombre: 'Negro', accion: 'negro', icono: 'invisible' }, { nombre: 'Logo', accion: 'logo', icono: 'estrella' },
-    { nombre: 'Cortar todo', accion: 'cortar', icono: 'stop' },
-    { nombre: 'Risas', accion: 'sonido', sonido: '*risas', icono: 'fiesta' }, { nombre: 'Aplausos', accion: 'sonido', sonido: '*aplausos', icono: 'mano' },
-    { nombre: 'Redoble', accion: 'mantener', sonido: '*redoble', alSoltar: '*chan', icono: 'tambor' },
-    { nombre: 'Grillos', accion: 'sonido', sonido: '*grillos', icono: 'insecto' },
-    { nombre: 'Comodín', accion: 'comodin', sonido: '*trombon', icono: 'sorpresa' },
+    { nombre: 'Pasada', accion: 'volver', icono: 'anterior' }, { nombre: 'Siguiente', accion: 'go', icono: 'siguiente' },
+    { nombre: 'Negro', accion: 'negro', icono: 'invisible' }, { nombre: 'VOT A', accion: 'votoA', icono: 'num1' }, { nombre: 'VOT B', accion: 'votoB', icono: 'num2' },
+    NY.musical({ nombre: 'Risas', sonidos: ['*risas'], icono: 'fiesta' }), NY.musical({ nombre: 'Aplausos', sonidos: ['*aplausos'], icono: 'mano' }),
+    NY.musical({ nombre: 'Redoble', modo: 'mantener', sonidos: ['*redoble'], salida: .1, alSoltar: '*chan', icono: 'tambor' }),
+    NY.musical({ nombre: 'Grillos', sonidos: ['*grillos'], icono: 'insecto' }),
+    { nombre: 'Apagar sonido', accion: 'callar', icono: 'stop' },
   ];
   NY.TIPOS = {
     placa: 'Placa con texto', video: 'Video', imagen: 'Imagen', elenco: 'Elenco (títulos)', noticia: 'Noticia',
-    premio: 'Premio', bloque: 'Separador de bloque', musica: 'Solo música', negro: 'Pantalla negra',
+    premio: 'Premio', filmina: 'Filmina', bloque: 'Separador de bloque', musica: 'Solo música', negro: 'Pantalla negra',
   };
   NY.itemNuevo = tipo => Object.assign({ id: NY.id(), tipo, nombre: '' }, {
-    placa: { titulo: 'Título', sub: '' }, video: { media: '', vol: 100, fin: 'logo' }, imagen: { media: '', texto: '' },
-    elenco: { titulo: 'Con', nombres: [], seg: 1.6 }, noticia: { titulo: 'Titular', media: '' },
-    premio: { titulo: 'Nuevo premio', cands: [], ganador: '', voto: false, seg: 4, foto: '' }, bloque: { titulo: 'Bloque' }, musica: {}, negro: {},
+    placa: { titulo: 'Título', sub: '', fondo: '' }, video: { media: '', vol: 100, fin: 'logo' }, imagen: { media: '', texto: '' },
+    elenco: { titulo: 'Con', nombres: [], seg: 1.6, fondo: '' }, noticia: { titulo: 'Titular', media: '' },
+    premio: { titulo: 'Nuevo premio', cands: [], ganador: '', voto: false, redoble: false, seg: 4, foto: '', placas: {} }, filmina: { num: 0, media: '', clase: '', base: false, rol: '', opc: false, vol: 100, plan: 0, crono: 0 }, bloque: { titulo: 'Bloque' }, musica: {}, negro: {},
   }[tipo]);
-  NY.nombreItem = (it, media) => it.nombre || (it.tipo === 'elenco' ? 'Elenco' : it.titulo) || (it.media && media && media[it.media] && media[it.media].nombre) || NY.TIPOS[it.tipo] || '';
+  NY.nombreItem = (it, media) => it.tipo === 'filmina' ? it.num + ' · ' + (it.nombre || (it.base ? 'BASE' : 'Filmina')) : it.nombre || (it.tipo === 'elenco' ? 'Elenco' : it.titulo) || (it.media && media && media[it.media] && media[it.media].nombre) || NY.TIPOS[it.tipo] || '';
   NY.showNuevo = () => ({ v: 1, nombre: 'Mi show', logo: '', items: [], teclas: NY.teclasFabrica(), vol: { efectos: 80, musica: 70, video: 100 } });
   // Todo show que entra (guardado viejo o importado) pasa por aca: completa lo que falta y descarta lo raro
   NY.normalizar = s => {
     if (!s || typeof s !== 'object' || !Array.isArray(s.items)) throw new Error('Ese archivo no es un show de New Year');
     const b = NY.showNuevo(), txt = (x, m) => String(x == null ? '' : x).slice(0, m || 200);
-    const o = { v: 1, nombre: txt(s.nombre || b.nombre, 60), logo: txt(s.logo), vol: Object.assign(b.vol, s.vol) };
+    const o = { v: 1, nombre: txt(s.nombre || b.nombre, 60), logo: txt(s.logo), total: +s.total || 0, estilo: s.estilo && typeof s.estilo === 'object' ? s.estilo : {}, vol: Object.assign(b.vol, s.vol) };
     o.items = s.items.filter(i => i && NY.TIPOS[i.tipo]).map(i => {
       const n = Object.assign(NY.itemNuevo(i.tipo), i); n.id = txt(i.id || NY.id());
       if (n.cands) n.cands = n.cands.map(c => typeof c === 'string' ? { n: txt(c, 60) } : { n: txt(c.n, 60) });
+      if (i.tipo === 'premio') n.placas = Object.assign({}, i.placas);
       if (n.nombres) n.nombres = n.nombres.map(x => txt(x, 60));
       return n;
     });
-    o.teclas = b.teclas.map((t, i) => { const x = s.teclas && s.teclas[i]; return x && NY.ACCIONES[x.accion] ? Object.assign({}, x, { nombre: txt(x.nombre, 18) }) : t; });
+    o.teclas = b.teclas.map((t, i) => { let x = s.teclas && s.teclas[i];
+      if (x && (x.accion === 'sonido' || x.accion === 'mantener')) x = Object.assign({}, x, { accion: 'musical', modo: x.accion === 'mantener' ? 'mantener' : 'una_vez', sonidos: [x.sonido], salida: x.accion === 'mantener' ? .1 : .4 });   // teclas de shows anteriores
+      if (x && x.accion === 'musical') x = NY.musical(x);
+      return x && NY.ACCIONES[x.accion] ? Object.assign({}, x, { nombre: txt(x.nombre, 18) }) : t; });
     return o;
   };
   NY.showPrueba = video => {

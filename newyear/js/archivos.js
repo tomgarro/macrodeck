@@ -28,7 +28,8 @@ window.NY = window.NY || {};
   const limpio = s => s.normalize('NFC').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 80) || 'archivo';
   // Archivos de la propia app, para que el pendrive ande solo (sin internet, abriendo index.html)
   NY.APP = ['index.html', 'app.css', 'app.json', 'manifest.webmanifest', 'sw.js', 'tom-update.js', 'fonts/limelight.woff2', 'fonts/josefin.woff2', 'fonts/josefin-700.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png',
-    'js/protocolo.js', 'js/transporte.js', 'js/iconos_datos.js', 'js/sonidos_datos.js', 'js/base.js', 'js/motor.js', 'js/audio.js', 'js/escena.js', 'js/pantalla.js', 'js/mesa.js', 'js/archivos.js', 'js/cabina.js', 'js/arranque.js'];
+    'js/protocolo.js', 'js/transporte.js', 'js/iconos_datos.js', 'js/sonidos_datos.js', 'js/base.js', 'js/motor.js', 'js/audio.js', 'js/escena.js', 'js/pantalla.js', 'js/mesa.js', 'js/archivos.js', 'js/cabina.js', 'js/arranque.js',
+  'fondos/portada.jpg', 'fondos/premio.jpg', 'fondos/panel.jpg', 'fondos/redoble.jpg', 'fondos/ganador.jpg'];
   NY.exportar = async function (show, media, decir, dir) {
     dir = dir || await showDirectoryPicker({ mode: 'readwrite', id: 'newyear' });
     const escribir = async (d, nombre, blob) => { const w = await (await d.getFileHandle(nombre, { create: true })).createWritable(); await w.write(blob); await w.close(); };
@@ -45,6 +46,29 @@ window.NY = window.NY || {};
     if (!j) throw new Error('Ahí no hay ningún show.json');
     const d = JSON.parse(await j.text()), show = NY.normalizar(d.show || d), porNombre = {}, faltan = []; files.forEach(f => { porNombre[f.name.normalize('NFC')] = f; });
     let n = 0; for (const m of d.media || []) { decir(`Cargando ${++n} de ${d.media.length}…`); const f = porNombre[String(m.archivo).normalize('NFC')]; if (!f) { faltan.push(m.nombre); continue; } try { const x = await NY.meter(f, m.id); x.nombre = m.nombre; await NY.db.poner(x); } catch (e) { faltan.push(m.nombre + ' (' + e.message + ')'); } }
-    return { show, faltan };
+    const f = await NY.filminas(files.filter(x => !(d.media || []).some(m => String(m.archivo).normalize('NFC') === x.name.normalize('NFC'))), show, decir);
+    await NY.limpiarFilminas(show);
+    return { show, faltan: faltan.concat(f.errores), filminas: f };
   };
+  // Filminas numeradas: 1.png, 2.mp4, 16 Votacion.jpg... El numero de adelante es el lugar en el show, sin importar el tipo de archivo
+  NY.numeroDe = f => { const m = /^\s*0*(\d{1,3})(?!\d)/.exec(f.name), t = mime(f); return m && /^(image|video)\//.test(t) ? +m[1] : -1; };
+  NY.filminas = async function (files, show, decir) {
+    const por = new Map(), errores = [], cargadas = [];
+    for (const f of files) { const n = NY.numeroDe(f); if (n < 0) continue; if (por.has(n)) errores.push('hay dos archivos con el ' + n + ' (quedó ' + por.get(n).name + ')'); else por.set(n, f); }
+    let k = 0; for (const [n, f] of [...por].sort((a, b) => a[0] - b[0])) {
+      decir('Cargando filminas: ' + ++k + ' de ' + por.size + '…');
+      try { const x = await NY.meter(f, 'fil-' + n + '-' + NY.id()); poner(show, n, x); cargadas.push(n); } catch (e) { errores.push(f.name + ': ' + e.message); }
+    }
+    return { cargadas, errores, faltan: NY.faltanFilminas(show) };
+  };
+  const primero = it => it.tipo === 'filmina' ? it.num : it.nums ? it.nums[0] : null;
+  function poner(show, n, x) {
+    const v = show.items.find(i => i.nums && i.nums.includes(n)); if (v) { v.placas = Object.assign({}, v.placas, { [['voto', 'ganador'][v.nums.indexOf(n)]]: x.id }); return; }   // fondo propio para la votacion o su ganador
+    let it = show.items.find(i => i.tipo === 'filmina' && i.num === n);
+    if (!it) { it = Object.assign(NY.itemNuevo('filmina'), { num: n, nombre: x.nombre.replace(/^\s*\d+[\s._-]*/, '') }); const p = show.items.findIndex(i => primero(i) != null && primero(i) > n); show.items.splice(p < 0 ? show.items.length : p, 0, it); }   // numero que no estaba previsto: entra en su lugar
+    it.media = x.id; it.clase = x.tipo;
+  }
+  NY.faltanFilminas = show => show.items.filter((it, i) => it.tipo === 'filmina' && !it.media && !it.opc && !(it.base && show.items.some((x, k) => k < i && x.base && x.media))).map(i => i.num);   // una BASE que no vino repite la anterior: no falta
+  // Al reemplazar una filmina, la version anterior no queda ocupando disco
+  NY.limpiarFilminas = async function (show) { const usa = new Set(show.items.flatMap(i => [i.media, ...Object.values(i.placas || {})])); for (const m of await NY.db.todas()) if (/^fil-/.test(m.id) && !usa.has(m.id)) await NY.db.borrar(m.id); };
 })(window.NY);

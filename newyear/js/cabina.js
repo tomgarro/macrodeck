@@ -47,6 +47,7 @@ NY.iniciarCabina = async function () {
     if (f === 'redoble') { audio.pararMusica(.3); audio.redoblar('*redoble').catch(falla); if (+it.seg > 0) { autoFin = Date.now() + it.seg * 1000; autoT = setTimeout(() => motor.fase === 'redoble' && hacer('go', true), it.seg * 1000); } return; }
     if (f === 'ganador') { audio.sonar(it.musica && it.musica !== '*fanfarria' ? '*chan' : '*fanfarria').catch(falla); audio.sonar('*aplausos').catch(falla); if (it.musica && it.musica !== '*fanfarria') audio.tocar(it.musica, true).catch(falla); return; }
     if (f === 'voto') return;
+    if (it && it.tipo === 'filmina' && it.rol === 'ganador' && it.clase !== 'video') { audio.pararMusica(.3); audio.sonar('*fanfarria').catch(falla); audio.sonar('*aplausos').catch(falla); return; }
     if (it && it.musica && it.tipo !== 'premio') audio.tocar(it.musica, it.tipo !== 'musica' || it.bucle !== false).catch(falla); else audio.pararMusica();
   }
   function hacer(a, solo) {
@@ -60,19 +61,23 @@ NY.iniciarCabina = async function () {
     pintar();
   }
   function irA(i) { motor.ir(i); otra++; if (!motor.inicio) motor.inicio = Date.now(); alEntrar(); pintar(); }
+  // Cada debate es entre dos: VOT A suma al primero y VOT B al segundo. Las musicales siguen sonando. Con mas candidatos, el resto se suma con los botones + de la cabina
+  const cualVoto = i => ({ votoA: 0, votoB: 1 })[show.teclas[i].accion];
+  const votado = i => { if (motor.fase !== 'voto' || motor.tapa) return null; return motor.votos.cands[cualVoto(i)] || null; };
   // Una tecla del Macrodeck (0..9), venga del equipo, del teclado o del mouse
   function tecla(i, abajo) {
     if (abajo === !!apretadas[i]) return; apretadas[i] = abajo;
     const k = show.teclas[i]; audio.despertar(); marcar();
-    if (motor.fase === 'voto' && !motor.tapa && i >= 5) { if (abajo && motor.votar(i - 5, 1)) pintar(); return; }
-    if (!abajo) { if (k.accion === 'mantener' && audio.soltar() && k.alSoltar) sonar(k.alSoltar); return; }
-    if (k.accion === 'mantener') audio.redoblar(k.sonido).catch(() => avisar('Ese sonido no carga', 1));
-    else if (k.accion === 'sonido') { sonar(k.sonido); if (k.sonido === '*grillos') { huevo = huevo.filter(t => Date.now() - t < 5000).concat(Date.now()); if (huevo.length >= 3) { huevo = []; canal.postMessage({ de: 'cabina', t: 'huevo' }); } } }
+    if (k.accion === 'musical') { audio.teclaMusical(i, k, abajo, show.teclas).then(solto => { if (solto && k.alSoltar) sonar(k.alSoltar); marcar(); espejo(); }, x => avisar(x.message === 'vacia' ? 'Esa tecla no tiene sonido: elegilo en Editar' : 'Ese sonido no carga', 1)); }
+    if (!abajo) return;
+    if (cualVoto(i) != null) { if (votado(i)) { motor.votar(cualVoto(i), 1); pintar(); } else avisar(motor.fase === 'voto' ? 'La pantalla está en negro: volvé antes de votar' : 'Esa tecla suma votos solo en la votación'); return; }
+    if (k.accion === 'musical') { if (k.sonidos.some(x => /grillos/.test(x))) { huevo = huevo.filter(t => Date.now() - t < 5000).concat(Date.now()); if (huevo.length >= 3) { huevo = []; canal.postMessage({ de: 'cabina', t: 'huevo' }); } } }
+    else if (k.accion === 'callar') { audio.apagar(1.5); marcar(); espejo(); }                     // la filmina queda como esta
     else if (k.accion === 'comodin') sonar(motor.item && motor.item.comodin || k.sonido);
     else if (k.accion !== 'nada') hacer(k.accion);
   }
   const sonar = id => id ? audio.sonar(id).catch(() => avisar('Ese sonido no carga', 1)) : avisar('Esa tecla no tiene sonido');
-  const soltarTodo = () => { apretadas = {}; audio.soltar(); if (motor.fase === 'redoble' && !motor.tapa) audio.redoblar('*redoble').catch(() => {}); marcar(); };   // se corto el Bluetooth o la ventana perdio el foco: nada queda colgado
+  const soltarTodo = () => { apretadas = {}; audio.soltar(); show.teclas.forEach((k, i) => { if (k.accion === 'musical' && k.modo === 'mantener') audio.apagarTecla(i, .1); }); if (motor.fase === 'redoble' && !motor.tapa) audio.redoblar('*redoble').catch(() => {}); marcar(); };   // se corto el Bluetooth o la ventana perdio el foco: nada queda colgado
   const PC = { ' ': 0, Enter: 0, ArrowRight: 0, PageDown: 0, ArrowLeft: 1, PageUp: 1, '.': 2, b: 2, l: 3, q: 0, w: 1, e: 2, r: 3, t: 4, a: 5, s: 6, d: 7, f: 8, g: 9 };
   function teclaPc(key, abajo, rep) { if (rep) return; const i = PC[key.length === 1 ? key.toLowerCase() : key]; if (key === 'Escape') { if (abajo) hacer('cortar'); return true; } if (i == null) return false; const fijas = { 0: 'go', 1: 'volver', 2: 'negro', 3: 'logo' }; if (key.length > 1 || ' .bl'.includes(key.toLowerCase())) { if (abajo) hacer(fijas[i]); } else tecla(i, abajo); return true; }
   const escribiendo = t => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== 'range');
@@ -90,9 +95,9 @@ NY.iniciarCabina = async function () {
   const atajos = () => { const b = show.items.map((it, i) => ({ it, i })).filter(x => x.it.tipo === 'bloque'); return (b.length ? [{ it: { titulo: 'Inicio' }, i: 0 }, ...b] : []).slice(0, 10); };
   function espejo() {
     const it = motor.item, s = motor.siguiente(), v = motor.fase === 'voto' && !motor.tapa, n = it ? nom(it) : motor.fin ? 'FIN' : 'NEW YEAR', at = atajos(), sig = s ? (s.it === it ? NY.FASES[s.fase] : nom(s.it)) : 'Fin';
-    const leds = show.teclas.map((k, i) => i >= 5 && v ? (motor.votos.cands[i - 5] ? 2 : 0) : k.accion === 'go' ? (motor.fin ? 0 : 2) : k.accion === motor.tapa ? 1 : apretadas[i] ? 1 : 0);
+    const leds = show.teclas.map((k, i) => cualVoto(i) != null ? (votado(i) ? 2 : 0) : k.accion === 'musical' ? (audio.suenaTecla(i) ? 1 : 0) : k.accion === 'go' ? (motor.fin ? 0 : 2) : k.accion === motor.tapa ? 1 : apretadas[i] ? 1 : 0);
     let a = 0; at.forEach((x, k) => { if (x.i <= motor.i) a = k; });
-    mesa.mostrar({ leds, oled: [n, motor.tapa ? '* ' + motor.tapa : v ? 'VOTO A2-E2' : NY.FASES[motor.fase] || 'al aire', 'SIGUE:', sig], titulo: v ? motor.votos.cands.map((c, i) => NY.LETRAS[i] + ':' + c.v).join('  ') : 'Sigue: ' + (s ? nom(s.it) : 'fin'), atajos: at.map(x => x.it.titulo), atajo: a, bat: bat.n, cargando: bat.c, vol: Math.round(show.vol.efectos) });
+    mesa.mostrar({ leds, oled: [n, motor.tapa ? '* ' + motor.tapa : v ? 'VOTAR' : NY.FASES[motor.fase] || 'al aire', 'SIGUE:', sig], titulo: v ? motor.votos.cands.map((c, i) => NY.LETRAS[i] + ':' + c.v).join('  ') : 'Sigue: ' + (s ? nom(s.it) : 'fin'), atajos: at.map(x => x.it.titulo), atajo: a, bat: bat.n, cargando: bat.c, vol: Math.round(show.vol.efectos) });
   }
 
   // ---------------- Dibujo
@@ -106,22 +111,43 @@ NY.iniciarCabina = async function () {
     $('aire').replaceChildren(NY.dibujar(aire, op)); $('sigue').replaceChildren(s ? NY.dibujar(motor.escena(s.it, s.fase, false), op) : NY.dibujar(motor.escena(null, ''), op));
     $('aire-n').textContent = motor.item ? nom(motor.item) + (NY.FASES[motor.fase] ? ' · ' + NY.FASES[motor.fase] : '') : motor.fin ? 'Fin del show' : 'Antes de empezar';
     $('sigue-n').textContent = s ? nom(s.it) + (NY.FASES[s.fase] ? ' · ' + NY.FASES[s.fase] : '') : 'No queda nada';
-    $('nota').textContent = motor.item && motor.item.nota || ''; $('go').disabled = motor.fin;
+    $('nota').textContent = [horario(), motor.item && motor.item.nota].filter(Boolean).join(' · '); $('go').disabled = motor.fin;
+  }
+  // Hora a la que toca cada filmina segun el plan. Las que faltan no cuentan y su tiempo pasa al cierre, asi el total no cambia
+  const planDe = it => { const m = media[it.media]; return it.clase === 'video' && !it.base && m && m.dur ? Math.ceil((m.dur + 1) / 5) * 5 : +it.plan || 0; };
+  function horario(i = motor.i, fase = motor.fase, corto = false) {
+    const it = show.items[i]; if (!show.total || !it) return '';
+    const suma = (a, b) => { let t = 0; for (let i = a; i < b; i++) { const it = show.items[i]; if (!motor.vacia(it)) t += it.tipo === 'premio' ? (it.planes || [0, 0])[0] + (it.planes || [0, 0])[1] : planDe(it); } return t; };
+    const n = show.items.length, c = show.items.findIndex(x => x.cierre), fin = i => show.total - suma(i, n);      // el colchon (cierre) absorbe la diferencia: lo que va despues se cuenta desde el final
+    let t = c >= 0 && i > c ? Math.max(suma(0, i), fin(i)) : suma(0, i); if (it.tipo === 'premio' && it.planes) { if (fase === 'ganador') t += it.planes[0]; if (!corto) return 'Entra ' + mmss(t) + ' · Sale ' + mmss(t + it.planes[fase === 'ganador' ? 1 : 0]); }
+    if (corto) return mmss(t);
+    return 'Entra ' + mmss(t) + ' · Sale ' + mmss(it.cierre ? Math.max(t + planDe(it), fin(i + 1)) : t + planDe(it));
+  }
+  // Un renglon de la lista por filmina, con su numero: la votacion y el ganador de un debate son dos
+  function renglones() {
+    return show.items.flatMap((it, i) => {
+      const va = i === motor.i;
+      if (it.tipo === 'premio' && it.nums) return ['voto', 'ganador'].map((f, k) => ({ it, i, num: it.nums[k], tit: it.titulo + ' · ' + NY.FASES[f], que: 'La arma la app', hora: horario(i, f, true), mini: minis[(it.placas || {})[f]], va: va && motor.fase === f, ya: i < motor.i || (va && f === 'voto' && motor.fase === 'ganador') }));
+      if (it.tipo !== 'filmina') return [{ it, i, tit: nom(it), que: NY.TIPOS[it.tipo] + (it.voto ? ' con votación' : ''), va, ya: i < motor.i }];
+      const b = it.media ? it : it.base ? motor.baseDe(i) : null, no = motor.vacia(it);
+      return [{ it, i, num: it.num, tit: it.nombre || (it.base ? 'BASE' : 'Filmina'), que: b ? { video: 'Video', imagen: 'Imagen' }[b.clase] : it.base ? 'Logo' : it.opc ? 'Opcional, no está' : 'No está: se saltea', hora: no ? '' : horario(i, '', true), mini: b && minis[b.media], va, ya: i < motor.i }];
+    });
   }
   function lista() {
     const ul = $('lista'), y = ul.scrollTop;
-    ul.replaceChildren(...show.items.map((it, i) => h('li' + (it.tipo === 'bloque' ? '.bloque' : '') + (i === motor.i ? '.va' : i < motor.i ? '.ya' : '') + (editando && sel === it.id ? '.sel' : ''), { draggable: editando, 'data-i': i, ondragstart: e => { e.dataTransfer.setData('text/ny', i); e.dataTransfer.effectAllowed = 'move'; }, ondragover: e => { if (e.dataTransfer.types.includes('text/ny')) { e.preventDefault(); e.currentTarget.classList.add('cae'); } }, ondragleave: e => e.currentTarget.classList.remove('cae'), ondrop: e => { const d = e.dataTransfer.getData('text/ny'); if (d !== '') { e.preventDefault(); e.stopPropagation(); mover(+d, i); } } },
-      h('button', { onclick: () => { if (editando) { sel = it.id; selTecla = -1; lista(); editor(); } else if (it.tipo !== 'bloque') preguntar(`¿Saltar a "${nom(it)}"?`, 'Saltar', () => irA(i)); } }, h('small', NY.TIPOS[it.tipo] + (it.voto ? ' con votación' : '')), h('span', nom(it)), falta(it) && h('i.falta-i', { title: falta(it) }, '!')))));
+    ul.replaceChildren(...renglones().map(({ it, i, num, tit, que, hora, mini, va, ya }) => h('li' + (it.tipo === 'bloque' ? '.bloque' : '') + (num != null ? '.num' : '') + (va ? '.va' : ya ? '.ya' : '') + (editando && sel === it.id ? '.sel' : ''), { draggable: editando, 'data-i': i, ondragstart: e => { e.dataTransfer.setData('text/ny', i); e.dataTransfer.effectAllowed = 'move'; }, ondragover: e => { if (e.dataTransfer.types.includes('text/ny')) { e.preventDefault(); e.currentTarget.classList.add('cae'); } }, ondragleave: e => e.currentTarget.classList.remove('cae'), ondrop: e => { const d = e.dataTransfer.getData('text/ny'); if (d !== '') { e.preventDefault(); e.stopPropagation(); mover(+d, i); } } },
+      h('button', { onclick: () => { if (editando) { sel = it.id; selTecla = -1; lista(); editor(); } else if (it.tipo === 'filmina' && motor.vacia(it)) avisar('La filmina ' + it.num + ' no está cargada: el show la saltea'); else if (it.tipo !== 'bloque') preguntar(`¿Saltar a "${nom(it)}"?`, 'Saltar', () => irA(i)); } }, num != null && h('b', String(num)), num != null && h('div.mini', mini && h('img', { src: mini, alt: '' })), h('small', [que, hora].filter(Boolean).join(' · ')), h('span', { title: tit }, tit), falta(it) && h('i.falta-i', { title: falta(it) }, '!')))));
     if (!show.items.length) ul.append(h('li.vacia', 'Todavía no hay nada. Abrí "Editar" para agregar momentos o cargar un show.'));
     ul.scrollTop = y; if (!editando) { const v = ul.querySelector('.va'); if (v) { const a = v.offsetTop - ul.offsetTop; if (a < ul.scrollTop + 60 || a > ul.scrollTop + ul.clientHeight - 140) ul.scrollTop = a - ul.clientHeight / 3; } }
   }
   function falta(it) {
     const no = id => id && id[0] !== '*' && !media[id];
+    if (it.tipo === 'filmina') return no(it.media) ? 'Falta un archivo' : !it.media && !it.base && !it.opc ? 'No está cargada' : '';
     if (['video', 'imagen'].includes(it.tipo) && !it.media) return 'Falta elegir el archivo';
-    if (no(it.media) || no(it.musica) || no(it.comodin) || no(it.foto)) return 'Falta un archivo';
+    if (no(it.media) || no(it.musica) || no(it.comodin) || no(it.foto) || no(it.fondo) || Object.values(it.placas || {}).some(no)) return 'Falta un archivo';
     if (it.tipo === 'premio' && !it.voto && !it.ganador) return 'Falta el ganador';
     if (it.tipo === 'premio' && it.voto && it.cands.length < 2) return 'Para votar hacen falta 2 o más';
-    if (it.tipo === 'premio' && it.voto && it.cands.length > 5) return 'Se votan hasta 5';
+    if (it.tipo === 'premio' && it.voto && it.cands.length > NY.LETRAS.length) return 'Se votan hasta ' + NY.LETRAS.length;
     return '';
   }
   function voto() {
@@ -130,14 +156,20 @@ NY.iniciarCabina = async function () {
   }
   function marcar() {
     const v = motor.fase === 'voto' && !motor.tapa;
-    $('teclas').querySelectorAll('.tk').forEach((b, i) => { b.classList.toggle('on', !!apretadas[i] || show.teclas[i].accion === motor.tapa); b.classList.toggle('sel', editando && selTecla === i); const c = v && i >= 5 && motor.votos.cands[i - 5]; b.classList.toggle('vota', !!c); b.querySelector('span').textContent = c ? NY.LETRAS[i - 5] + ' · ' + c.n : show.teclas[i].nombre; });
+    $('teclas').querySelectorAll('.tk').forEach((b, i) => { b.classList.toggle('on', !!apretadas[i] || show.teclas[i].accion === motor.tapa || audio.suenaTecla(i)); b.classList.toggle('sel', editando && selTecla === i); const c = v && votado(i); b.classList.toggle('vota', !!c); b.querySelector('span').textContent = c ? NY.LETRAS[cualVoto(i)] + ' · ' + c.n : show.teclas[i].nombre; });
   }
   function teclado() {
     $('teclas').replaceChildren(...show.teclas.map((k, i) => { const b = h('button.tk', { onpointerdown: e => { if (editando) return; b.setPointerCapture(e.pointerId); tecla(i, true); }, onpointerup: () => !editando && tecla(i, false), onpointercancel: () => !editando && tecla(i, false), onclick: () => { if (editando) { selTecla = i; sel = null; lista(); editor(); marcar(); } } }, h('small', 'ABCDE'[i % 5] + (i < 5 ? 1 : 2)), NY.icono(k.icono), h('span', k.nombre)); return b; })); marcar();
   }
+  // Cuenta regresiva de los debates: solo en la cabina, muda, y no mueve nada sola. Pasada la hora sigue contando en positivo
+  function debate() {
+    const e = $('debate'), it = motor.item, s = it && it.tipo === 'filmina' && +it.crono || 0; e.hidden = !s; if (!s) return;
+    const q = s - (Date.now() - entro) / 1000, r = Math.ceil(q); e.lastChild.textContent = r >= 0 ? mmss(r) : '+' + mmss(-r); e.className = r <= 10 ? 'ya' : r <= 30 ? 'casi' : '';
+  }
   function relojes() {
+    debate();
     $('crono').textContent = mmss(motor.inicio ? (Date.now() - motor.inicio) / 1000 : 0); $('hora').textContent = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
-    const vid = motor.item && motor.item.tipo === 'video' && tiempo && tiempo.d; let t = mmss((Date.now() - entro) / 1000), p = 0;
+    const vid = motor.item && (motor.item.tipo === 'video' || motor.item.clase === 'video' && !motor.item.base) && tiempo && tiempo.d; let t = mmss((Date.now() - entro) / 1000), p = 0;
     if (vid) { t = 'quedan ' + mmss(tiempo.d - tiempo.a); p = tiempo.a / tiempo.d; } else if (autoFin) { const q = Math.max(0, autoFin - Date.now()); t = 'sale en ' + Math.ceil(q / 1000); p = 1 - q / (motor.item.seg * 1000); }
     $('aire-t').textContent = motor.item ? t : ''; $('aire-p').style.width = 100 * p + '%'; $('aire-t').classList.toggle('ojo', !!vid && tiempo.d - tiempo.a < 10);
   }
@@ -174,31 +206,45 @@ NY.iniciarCabina = async function () {
     if (it) {
       const i = show.items.indexOf(it); q.push(h('h2', NY.TIPOS[it.tipo]));
       if (['video', 'imagen', 'musica', 'negro'].includes(it.tipo)) q.push(campo('Nombre en la lista', texto(it, 'nombre', nom(it))));
+      if (it.tipo === 'filmina') q.push(campo('Nombre (lo ve solo la cabina)', texto(it, 'nombre')), campo('Archivo de la filmina ' + it.num, elegir(it, 'media', ['imagen', 'video'], 'Sin archivo', () => { it.clase = it.media && media[it.media] ? media[it.media].tipo : ''; })), h('label.chk', h('input', { type: 'checkbox', checked: !!it.base, onchange: e => { it.base = e.target.checked; cambio(); editor(); } }), h('span', 'Es una BASE (si falta su archivo, repite la anterior)')), campo('Cuenta regresiva en la cabina, en segundos (0 = no)', num(it, 'crono', 0, 600, 5)), campo('Volumen, si es un video', h('input', { type: 'range', min: 0, max: 100, value: it.vol, oninput: e => { it.vol = +e.target.value; guardar(); emitir(); } })));
       if (it.tipo === 'video') q.push(campo('Video', elegir(it, 'media', ['video'], 'Elegí un video')), campo('Al terminar', sel1(it, 'fin', { logo: 'Mostrar el logo', seguir: 'Seguir solo con lo próximo', quieto: 'Quedar en el último cuadro', loop: 'Repetir' })), campo('Volumen de este video', h('input', { type: 'range', min: 0, max: 100, value: it.vol, oninput: e => { it.vol = +e.target.value; guardar(); emitir(); } })));
       if (it.tipo === 'imagen') q.push(campo('Imagen', elegir(it, 'media', ['imagen'], 'Elegí una imagen')), campo('Texto al pie (opcional)', texto(it, 'texto')));
-      if (it.tipo === 'placa') q.push(campo('Título', texto(it, 'titulo')), campo('Debajo', texto(it, 'sub')));
+      if (it.tipo === 'placa') q.push(campo('Título', texto(it, 'titulo')), campo('Debajo', texto(it, 'sub')), campo('Placa propia', elegir(it, 'fondo', ['imagen'], 'La de la app')));
       if (it.tipo === 'bloque') q.push(campo('Nombre del bloque', texto(it, 'titulo')), h('p.suave', 'No sale al aire. En el Macrodeck, HOME muestra los bloques para saltar.'));
       if (it.tipo === 'noticia') q.push(campo('Titular', texto(it, 'titulo')), campo('Foto', elegir(it, 'media', ['imagen'], 'Sin foto')));
-      if (it.tipo === 'elenco') q.push(campo('Arriba dice', texto(it, 'titulo', 'Con')), campo('Nombres, uno por línea', lineas(it.nombres.join('\n'), l => { it.nombres = l; }, 'Ana\nBeto')), campo('Segundos por nombre', num(it, 'seg', .6, 10, .1)));
+      if (it.tipo === 'elenco') q.push(campo('Arriba dice', texto(it, 'titulo', 'Con')), campo('Nombres, uno por línea', lineas(it.nombres.join('\n'), l => { it.nombres = l; }, 'Ana\nBeto')), campo('Segundos por nombre', num(it, 'seg', .6, 10, .1)), campo('Placa propia (ya trae los nombres)', elegir(it, 'fondo', ['imagen'], 'La de la app')));
       if (it.tipo === 'premio') {
         const nn = it.cands.length ? it.cands.map(c => c.n) : [...new Set(show.items.flatMap(x => x.nombres || []))];
         const gan = h('div', h('input', { type: 'text', list: 'nn', maxlength: 60, value: it.ganador || '', placeholder: 'Escribí o elegí un nombre', oninput: e => { it.ganador = e.target.value; cambio(); } }), h('datalist', { id: 'nn' }, nn.map(n => h('option', { value: n }))));
         q.push(campo('Premio', texto(it, 'titulo')), campo('Nominados, uno por línea (opcional)', h('textarea', { rows: 4, value: it.cands.map(c => c.n).join('\n'), oninput: e => { it.cands = e.target.value.split('\n').map(x => x.trim()).filter(Boolean).map(n => ({ n })); cambio(); }, onchange: () => editor() })),
-          h('label.chk', h('input', { type: 'checkbox', checked: !!it.voto, onchange: e => { it.voto = e.target.checked; cambio(); editor(); } }), h('span', 'Se desempata con votación en vivo (2 a 5 nominados)')), !it.voto && campo('Ganador', gan), campo('Foto del ganador (opcional)', elegir(it, 'foto', ['imagen'], 'Sin foto')), campo('Segundos de redoble (0 = espera GO)', num(it, 'seg', 0, 30, .5)));
+          h('label.chk', h('input', { type: 'checkbox', checked: !!it.voto, onchange: e => { it.voto = e.target.checked; cambio(); editor(); } }), h('span', 'Se vota en vivo (2 a 7 nominados)')), !it.voto && campo('Ganador', gan), campo('Foto del ganador (opcional)', elegir(it, 'foto', ['imagen'], 'Sin foto')), h('label.chk', h('input', { type: 'checkbox', checked: !!it.redoble, onchange: e => { it.redoble = e.target.checked; cambio(); editor(); } }), h('span', 'Pantalla "Y el premio es para…" antes del ganador')), it.redoble && campo('Segundos de redoble (0 = espera GO)', num(it, 'seg', 0, 30, .5)),
+          ...Object.entries({ premio: 'Placa del premio', nominados: 'Placa de nominados', voto: 'Placa de votación (vacía)', ganador: 'Placa del ganador (sin nombre)' }).filter(([k]) => k === 'premio' || k === 'ganador' || (it.cands.length > 1 && (k === 'nominados' || it.voto))).map(([k, t]) => campo(t, elegir(it.placas, k, ['imagen'], 'La de la app'))));
       }
       if (it.tipo !== 'bloque') q.push(campo(it.tipo === 'premio' ? 'Música del ganador' : 'Música', elegir(it, 'musica', ['audio'], it.tipo === 'premio' ? 'Fanfarria' : 'Sin música')), campo('Sonido de la tecla Comodín acá', elegir(it, 'comodin', ['audio'], 'El de siempre')), campo('Nota para la cabina', h('textarea', { rows: 2, value: it.nota || '', placeholder: 'Ej.: esperar a que salude', oninput: e => { it.nota = e.target.value; cambio(); } })));
       q.push(h('div.fila', h('button', { disabled: !i, onclick: () => mover(i, i - 1) }, 'Subir'), h('button', { disabled: i === show.items.length - 1, onclick: () => mover(i, i + 1) }, 'Bajar'), h('button', { onclick: () => insertar([Object.assign(JSON.parse(JSON.stringify(it)), { id: NY.id() })]) }, 'Duplicar'), h('button.peligro', { onclick: () => preguntar(`¿Borrar "${nom(it)}"?`, 'Borrar', () => { const id = motor.item && motor.item.id; show.items.splice(show.items.indexOf(it), 1); reubicar(id); sel = null; cambio(); editor(); }) }, 'Borrar')));
     } else if (k) {
       const c = () => { teclado(); mesa.mapa(show.teclas); }; let mt; const luego = () => { teclado(); clearTimeout(mt); mt = setTimeout(() => mesa.mapa(show.teclas), 1500); };
-      q.push(h('h2', 'Tecla ' + 'ABCDE'[selTecla % 5] + (selTecla < 5 ? 1 : 2)), campo('Nombre', h('input', { type: 'text', maxlength: 18, value: k.nombre, oninput: e => { k.nombre = e.target.value; luego(); guardar(); } })), campo('Qué hace', sel1(k, 'accion', NY.ACCIONES, () => { c(); editor(); })));
-      if (['sonido', 'mantener', 'comodin'].includes(k.accion)) q.push(campo('Sonido', elegir(k, 'sonido', ['audio'], 'Sin sonido')));
-      if (k.accion === 'mantener') q.push(campo('Al soltar', elegir(k, 'alSoltar', ['audio'], 'Nada')));
+      q.push(h('h2', 'Tecla ' + 'ABCDE'[selTecla % 5] + (selTecla < 5 ? 1 : 2)), campo('Nombre', h('input', { type: 'text', maxlength: 18, value: k.nombre, oninput: e => { k.nombre = e.target.value; luego(); guardar(); } })), campo('Qué hace', sel1(k, 'accion', NY.ACCIONES, () => { if (k.accion === 'musical') Object.assign(k, NY.musical(k)); audio.apagarTecla(selTecla, .1); c(); editor(); })));
+      if (k.accion === 'comodin') q.push(campo('Sonido', elegir(k, 'sonido', ['audio'], 'Sin sonido')));
+      if (k.accion === 'musical') {
+        if (!k.modo) Object.assign(k, NY.musical(k)); const nt = selTecla, m = k.modo, varios = ['azar', 'secuencia', 'intro_loop'].includes(m), esLoop = m === 'loop' || m === 'intro_loop', de0 = (o, a, b, st) => num(k, o, a, b, st);
+        const uno = n => { const p = { s: k.sonidos[n] || '' }; return elegir(p, 's', ['audio'], n < k.sonidos.length ? 'Sacar' : varios && k.sonidos.length ? 'Agregar otro…' : 'Elegí un sonido', () => { if (p.s) k.sonidos[n] = p.s; else k.sonidos.splice(n, 1); mesa.mapa(show.teclas); }); };
+        q.push(campo('Cómo suena', sel1(k, 'modo', NY.MODOS, () => { audio.apagarTecla(nt, .1); c(); editor(); })));
+        if (varios) { for (let n = 0; n <= k.sonidos.length; n++) q.push(campo(n === k.sonidos.length ? 'Sumar un sonido' : m === 'intro_loop' ? (n === k.sonidos.length - 1 ? 'Loop (el último se repite)' : 'Intro ' + (n + 1)) : 'Sonido ' + (n + 1), uno(n))); } else q.push(campo('Sonido', uno(0)));
+        q.push(campo('Volumen de esta tecla', h('input', { type: 'range', min: 0, max: 150, value: k.vol, oninput: e => { k.vol = +e.target.value; audio.volTecla(nt, k.vol); guardar(); } })),
+          campo('Fade de entrada, en segundos (0 = sin fade)', de0('entrada', 0, 20, .1)));
+        if (esLoop || m === 'mantener') q.push(campo('Fade de salida, en segundos (0 = sin fade)', de0('salida', 0, 20, .1)));
+        else q.push(campo('Si la tocás mientras suena', sel1(k, 'retoque', NY.RETOQUES)));
+        if (esLoop) q.push(campo('Al prenderlo, apagar otros loops', sel1(k, 'grupo', NY.GRUPOS)));
+        if (m === 'mantener') q.push(campo('Al soltar', elegir(k, 'alSoltar', ['audio'], 'Nada')));
+        q.push(h('button.primario', { onpointerdown: e => { e.currentTarget.setPointerCapture(e.pointerId); tecla(nt, true); }, onpointerup: () => tecla(nt, false), onpointercancel: () => tecla(nt, false) }, m === 'mantener' ? 'Probar (mantené apretado)' : 'Probar'));
+      }
       const res = h('div.iconos'), busca = t => { t = t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); res.replaceChildren(...Object.values(NY.iconos).filter(x => (x[1] + ' ' + x[0] + ' ' + x[3]).toLowerCase().includes(t)).slice(0, 40).map(x => h('button', { title: x[1], 'aria-label': x[1], onclick: () => { k.icono = x[0]; c(); guardar(); } }, NY.icono(x[0])))); };
       q.push(campo('Ícono', h('input', { type: 'text', placeholder: 'Buscar: tambor, corona, fuego…', oninput: e => busca(e.target.value) })), res, h('p.suave', 'La pantalla de papel del Macrodeck tarda unos 15 segundos en redibujar: dejá las teclas listas antes del show.')); busca(k.icono || '');
     } else q.push(h('h2', 'Editar el show'), h('p.suave', 'Elegí un momento de la lista o una tecla para cambiarla. También podés arrastrar videos, fotos y sonidos a esta ventana.'));
-    q.push(h('hr'), h('h3', 'Agregar'), h('div.fila', h('button.primario', { onclick: async () => insertar(aItems(await sumar(await pedirArchivos('video/*,image/*,audio/*', true)))) }, 'Videos y fotos'), Object.entries(NY.TIPOS).filter(([t]) => !['video', 'imagen'].includes(t)).map(([t, n]) => h('button', { onclick: () => insertar([NY.itemNuevo(t)]) }, n))),
+    q.push(h('hr'), h('h3', 'Filminas numeradas'), h('p.suave', 'Elegí todos los archivos juntos: 1.png, 2.mp4… El número dice en qué lugar van. Si ya había uno con ese número, lo reemplaza.'), h('div.fila', h('button.primario', { onclick: async () => filminas(await pedirArchivos('video/*,image/*', true)) }, 'Cargar filminas')), h('hr'), h('h3', 'Agregar'), h('div.fila', h('button.primario', { onclick: async () => insertar(aItems(await sumar(await pedirArchivos('video/*,image/*,audio/*', true)))) }, 'Videos y fotos'), Object.entries(NY.TIPOS).filter(([t]) => !['video', 'imagen', 'filmina'].includes(t)).map(([t, n]) => h('button', { onclick: () => insertar([NY.itemNuevo(t)]) }, n))),
       det('Archivos', () => { const ms = Object.values(media); return ms.length ? ms.map(m => h('div.arch', h('span', m.nombre), h('small', m.tipo + (m.dur ? ' · ' + mmss(m.dur) : '') + ' · ' + (m.tam / 1048576).toFixed(1) + ' MB'), h('button', { onclick: () => preguntar(`¿Sacar "${m.nombre}" de la app? El original no se toca.`, 'Sacar', async () => { await db.borrar(m.id); delete media[m.id]; delete minis[m.id]; audio.olvidar(m.id); cambio(); editor(); }) }, 'Sacar'))) : h('p.suave', 'Sin archivos propios todavía.'); }),
-      det('Show', () => [campo('Nombre del show', texto(show, 'nombre', '', 60)), campo('Logo', elegir(show, 'logo', ['imagen'], 'Usar el nombre')), h('div.fila', h('button.primario', { onclick: exportar }, 'Guardar en una carpeta'), h('button', { onclick: () => cargar(true) }, 'Cargar carpeta'), h('button', { onclick: () => cargar(false) }, 'Cargar show.json')), h('p.suave', 'La carpeta lleva el show, los archivos y la app: sirve de respaldo en un pendrive.'), h('div.fila', h('button', { onclick: () => preguntar('¿Cambiar el show actual por el de prueba? Tus archivos quedan.', 'Cargar', prueba) }, 'Show de prueba'), h('button', { onclick: () => preguntar('¿Volver las 10 teclas a como venían?', 'Volver', () => { show.teclas = NY.teclasFabrica(); teclado(); mesa.mapa(show.teclas); cambio(); editor(); }) }, 'Teclas de fábrica'))]),
+      det('Show', () => [campo('Nombre del show', texto(show, 'nombre', '', 60)), campo('Filmina base (vuelve después de cada premio)', elegir(show, 'logo', ['imagen'], 'La de la app')), h('div.fila', h('button.primario', { onclick: exportar }, 'Guardar en una carpeta'), h('button', { onclick: () => cargar(true) }, 'Cargar carpeta'), h('button', { onclick: () => cargar(false) }, 'Cargar show.json')), h('p.suave', 'La carpeta lleva el show, los archivos y la app: sirve de respaldo en un pendrive.'), h('div.fila', h('button', { onclick: () => preguntar('¿Cambiar el show actual por el de prueba? Tus archivos quedan.', 'Cargar', prueba) }, 'Show de prueba'), h('button', { onclick: () => preguntar('¿Volver las 10 teclas a como venían?', 'Volver', () => { show.teclas = NY.teclasFabrica(); teclado(); mesa.mapa(show.teclas); cambio(); editor(); }) }, 'Teclas de fábrica'))]),
       h('p.ver', 'New Year ' + version));
     p.replaceChildren(...q.flat().filter(Boolean));
   }
@@ -207,13 +253,20 @@ NY.iniciarCabina = async function () {
   const num = (o, k, a, b, st) => h('input', { type: 'number', min: a, max: b, step: st, value: o[k], onchange: e => { o[k] = Math.max(a, Math.min(b, +e.target.value || 0)); e.target.value = o[k]; cambio(); } });
   const version = document.querySelector('meta[name="app-version"]').content;
   async function exportar() { if (!window.showDirectoryPicker) return avisar('Para guardar en carpeta hace falta Chrome', 1); try { const n = await NY.exportar(show, media, avisar); avisar('Listo: show guardado con ' + n + ' archivos'); } catch (e) { if (e.name !== 'AbortError') avisar('No se pudo guardar: ' + e.message, 1); } }
+  const resumen = f => (f.cargadas.length > 1 ? f.cargadas.length + ' filminas cargadas' : 'Filmina ' + f.cargadas[0] + ' cargada') + (f.faltan.length ? '. No están: ' + f.faltan.join(', ') : '. Están todas');
+  async function filminas(files) {
+    if (!files.length) return; const id = motor.item && motor.item.id, r = await NY.filminas(files, show, avisar);
+    if (!r.cargadas.length) return avisar(r.errores.length ? r.errores.join(' · ') : 'Ningún archivo empieza con un número, como 1.png o 2.mp4', 1);
+    await NY.limpiarFilminas(show); media = {}; minis = {}; for (const m of await db.todas()) { const { blob, ...x } = m; media[m.id] = x; if (m.mini) minis[m.id] = m.mini; }
+    reubicar(id); otra++; cambio(); editor(); avisar(resumen(r) + (r.errores.length ? '. Ojo: ' + r.errores.join(' · ') : ''), r.errores.length);
+  }
   async function cargar(carpeta) { const f = await pedirArchivos(carpeta ? '' : '.json', false, carpeta); if (f.length) await cargarShow(f); }
-  async function cargarShow(files) { try { const r = await NY.importar(files, avisar); await poner(r.show); avisar(r.faltan.length ? 'Cargado, pero falta: ' + r.faltan.join(', ') : 'Show cargado', r.faltan.length); } catch (e) { avisar('No se pudo cargar: ' + e.message, 1); } }
+  async function cargarShow(files) { try { const r = await NY.importar(files, avisar); await poner(r.show); avisar(r.faltan.length ? 'Cargado, pero falta: ' + r.faltan.join(', ') : 'Show cargado' + (r.filminas && r.filminas.cargadas.length ? ': ' + resumen(r.filminas) : ''), r.faltan.length); } catch (e) { avisar('No se pudo cargar: ' + e.message, 1); } }
   async function poner(s) { media = {}; minis = {}; for (const m of await db.todas()) { const { blob, ...r } = m; media[m.id] = r; if (m.mini) minis[m.id] = m.mini; } show = s; motor = new NY.Motor(show); sel = null; selTecla = -1; audio.cortar(); audio.ponerVol(show.vol); vols(); teclado(); mesa.mapa(show.teclas); await db.guardar('show', JSON.parse(JSON.stringify(show))); precargar(); pintar(); editor(); }
   async function prueba() { let v = Object.values(media).find(m => m.id === 'prueba'); if (!v) { const b = NY.dataBlob(NY.VIDEO_PRUEBA); v = await NY.meter(new File([b], 'Video de prueba.webm', { type: 'video/webm' }), 'prueba'); } await poner(NY.showPrueba('prueba')); avisar('Show de prueba listo: apretá GO'); }
-  const precargar = () => audio.cargar([...Object.keys(INT), ...show.teclas.flatMap(k => [k.sonido, k.alSoltar]), ...show.items.flatMap(i => [i.musica, i.comodin])].filter(x => x && (x[0] === '*' || media[x])));
+  const precargar = () => audio.cargarTeclas(show.teclas.flatMap(k => k.sonidos || []).filter(x => x[0] === '*' || media[x])) && audio.cargar([...Object.keys(INT), ...show.teclas.flatMap(k => [k.sonido, k.alSoltar]), ...show.items.flatMap(i => [i.musica, i.comodin])].filter(x => x && (x[0] === '*' || media[x])));
   addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
-  addEventListener('drop', async e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const f = [...e.dataTransfer.files]; if (!editando) return avisar('Para agregar archivos, abrí "Editar"'); if (f.length === 1 && /\.json$/i.test(f[0].name)) return preguntar('¿Cambiar el show actual por este?', 'Cargar', () => cargarShow(f)); insertar(aItems(await sumar(f))); });
+  addEventListener('drop', async e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const f = [...e.dataTransfer.files]; if (!editando) return avisar('Para agregar archivos, abrí "Editar"'); if (f.length === 1 && /\.json$/i.test(f[0].name)) return preguntar('¿Cambiar el show actual por este?', 'Cargar', () => cargarShow(f)); if (f.every(x => NY.numeroDe(x) >= 0)) return filminas(f); insertar(aItems(await sumar(f))); });
 
   // ---------------- Chequeo previo: prueba las cosas de verdad, no pregunta
   async function chequeo() {
@@ -225,7 +278,7 @@ NY.iniciarCabina = async function () {
     fila(audio.ctx.state === 'running', audio.ctx.state === 'running' ? 'Sonido activo. Tocá "Sonido de prueba" y fijate que salga por el parlante' : 'El sonido está frenado: hacé clic en la cabina');
     if (bat.n != null) fila(bat.c || (bat.n > 60 ? null : false), bat.c ? 'Compu enchufada' : 'Compu sin cargador, batería ' + bat.n + '%');
     const inc = show.items.filter(falta); fila(!inc.length && !!show.items.length, !show.items.length ? 'El show está vacío' : inc.length ? 'Sin completar: ' + inc.map(i => nom(i) + ' (' + falta(i).toLowerCase() + ')').join(', ') : show.items.filter(i => i.tipo !== 'bloque').length + ' momentos completos');
-    const usa = new Set([show.logo, ...show.items.flatMap(i => [i.media, i.musica, i.comodin, i.foto]), ...show.teclas.flatMap(k => [k.sonido, k.alSoltar])].filter(x => x && x[0] !== '*')), rotos = [];
+    const usa = new Set([show.logo, ...show.items.flatMap(i => [i.media, i.musica, i.comodin, i.foto, i.fondo, ...Object.values(i.placas || {})]), ...show.teclas.flatMap(k => [k.sonido, k.alSoltar, ...(k.sonidos || [])])].filter(x => x && x[0] !== '*')), rotos = [];
     for (const id of usa) { try { const m = await db.media(id); await NY.revisar(m.blob, m.tipo); } catch (e) { rotos.push(media[id] ? media[id].nombre : 'archivo perdido'); } }
     fila(!rotos.length, rotos.length ? 'No andan en esta compu: ' + rotos.join(', ') : usa.size ? (usa.size > 1 ? usa.size + ' archivos abiertos y probados' : 'Archivo abierto y probado') : 'Sin archivos propios, solo sonidos de fábrica');
     if (location.protocol !== 'file:') { const ok = await offline(); fila(ok, ok ? 'Anda sin internet' : 'Todavía no quedó guardada para andar sin internet: recargá la página con conexión'); }
@@ -245,9 +298,10 @@ NY.iniciarCabina = async function () {
     h('header', h('h1', 'New Year'), chip('c-pant', () => pant ? completar() : abrirPantalla()), chip('c-mesa', () => { audio.despertar(); if (mesa.conectado) return preguntar('¿Desconectar el Macrodeck?', 'Desconectar', () => mesa.desconectar()); if (!MD.BleTransport.disponible()) return avisar('Este navegador no tiene Bluetooth: usá Chrome', 1); mesa.conectar().catch(() => {}); }), h('span.chip', { id: 'c-bat' }, h('i'), h('span')), h('div.crece'), h('button', { onclick: elegirSalida }, 'Parlante'), h('button', { onclick: chequeo }, 'Chequeo'), h('button', { id: 'b-edit', 'aria-pressed': 'false', onclick: () => { editando = !editando; document.body.classList.toggle('editando', editando); $('b-edit').textContent = editando ? 'Volver al show' : 'Editar'; $('b-edit').setAttribute('aria-pressed', editando); lista(); marcar(); editor(); } }, 'Editar'), h('div.reloj', h('b', { id: 'crono', title: 'Tiempo de show (clic para poner en cero)', onclick: () => preguntar('¿Volver al principio del show y poner el reloj en cero?', 'Volver', () => { audio.cortar(); motor = new NY.Motor(show); otra++; alEntrar(); pintar(); }) }), h('small', { id: 'hora' }))),
     h('main', h('ol', { id: 'lista' }),
       h('section.medio', h('div.mons', h('figure', h('figcaption', h('b.rojo', 'Al aire'), h('span', { id: 'aire-n' }), h('em', { id: 'aire-t' })), h('div.mon', { id: 'aire' }), h('div.prog', h('i', { id: 'aire-p' }))), h('figure', h('figcaption', h('b', 'Sigue'), h('span', { id: 'sigue-n' })), h('div.mon', { id: 'sigue' }))),
-        h('p', { id: 'nota' }), h('button', { id: 'go', onclick: () => { audio.despertar(); hacer('go'); } }, 'GO'),
+        h('p', { id: 'nota' }), h('div.gofila', h('button', { id: 'go', onclick: () => { audio.despertar(); hacer('go'); } }, 'GO'), h('div', { id: 'debate', hidden: true }, h('small', 'Debate'), h('b'))),
         h('div', { id: 'teclas' }), h('div', { id: 'voto', hidden: true }), h('div.vols', rango('efectos', 'Efectos'), rango('musica', 'Música'), rango('video', 'Videos'), h('div.vu', h('i', { id: 'vu' })))),
       h('aside', { id: 'editor' })), h('div', { id: 'aviso', role: 'status' }));
+  audio.onTecla = () => { marcar(); espejo(); };
   teclado(); pintar();
   if (navigator.locks) navigator.locks.request('ny-cabina', { ifAvailable: true }, l => l ? new Promise(() => {}) : avisar('New Year ya está abierta en otra ventana: cerrá una, se pisan', 1)).catch(() => {});
   addEventListener('pointerdown', () => { audio.despertar(); if (salidaId) audio.salida(salidaId).catch(() => {}); precargar(); }, { once: true });
