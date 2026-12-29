@@ -3,8 +3,8 @@ window.NY = window.NY || {};
 NY.iniciarPantalla = function () {
   const { h } = NY, canal = new BroadcastChannel('newyear'), calmo = matchMedia('(prefers-reduced-motion: reduce)').matches;
   document.body.className = 'es-pantalla'; document.title = 'New Year · Pantalla';
-  const base = h('div.capas'), tapa = h('div.tapa'), ayuda = h('button.ayuda', { onclick: () => completa() }, 'Llevá esta ventana al proyector y hacé clic para pantalla completa');
-  document.body.replaceChildren(base, tapa, ayuda);
+  const base = h('div.capas'), pase = NY.pasador(), tapa = h('div.tapa'), ayuda = h('button.ayuda', { onclick: () => completa() }, 'Llevá esta ventana al proyector y hacé clic para pantalla completa');
+  document.body.replaceChildren(base, pase.caja, tapa, ayuda);
   let act = null, e = null, turno = 0, timers = [], volV = 1, salida = '', tapada = null, listo = {}, fun = 0;
   const decir = m => canal.postMessage(Object.assign({ de: 'pantalla' }, m));
   const completa = o => document.documentElement.requestFullscreen(o).catch(() => {});
@@ -40,16 +40,21 @@ NY.iniciarPantalla = function () {
       if (yo !== turno) return;
       await new Promise(ok => { if (v.readyState >= 2) return ok(); v.onloadeddata = ok; setTimeout(ok, 1500); });   // el anterior sigue en pantalla hasta que haya un cuadro: nunca se ve negro
       if (yo !== turno) return;
+      await new Promise(ok => { v.onseeked = ok; v.currentTime = .001; setTimeout(ok, 400); }); if (yo !== turno) return;      // deja el primer cuadro decodificado: hace falta para comparar los marcos y para que arranque sin salto
     }
     const fotos = [...p.querySelectorAll('img')].map(i => i.lista).filter(Boolean);      // igual con las placas en imagen: entran recien cuando estan listas
     if (fotos.length) { await Promise.race([Promise.all(fotos), new Promise(ok => setTimeout(ok, 1500))]); if (yo !== turno) return; }
-    const viejas = [...base.children]; base.append(p); act = p; p.clave = n.clave; if (n.k === 'voto') NY.votos(p, e);   // los votos que entraron mientras cargaba
-    void p.offsetWidth; p.classList.add('ve');
-    viejas.forEach(x => { if (x.video) { const vv = x.video, v0 = vv.volume; let k = 0; const f = setInterval(() => { vv.volume = Math.max(0, v0 * (1 - ++k / 8)); if (k >= 8) { clearInterval(f); vv.pause(); } }, 40); } });
-    setTimeout(() => viejas.forEach(x => { if (x.video) { x.video.onended = null; x.video.removeAttribute('src'); x.video.load(); } x.remove(); }), 480);
-    if (v) tocar(v);
-    if (n.k === 'elenco' && !n.fondo) elenco(p, n);
-    if (n.gana) p.append(NY.confeti(1280, () => act === p));
+    const viejas = [...base.children];
+    viejas.forEach(x => { if (x.video && !x.baja) { x.baja = 1; const vv = x.video, v0 = vv.volume; let k = 0; const f = setInterval(() => { vv.volume = Math.max(0, v0 * (1 - ++k / 8)); if (k >= 8) { clearInterval(f); vv.pause(); } }, 40); } });
+    const soltar = x => { if (x.video) { x.video.onended = null; x.video.removeAttribute('src'); x.video.load(); } x.remove(); };
+    await pase.pasar(act, p, n, () => {
+      base.prepend(p); act = p; p.clave = n.clave; if (n.k === 'voto') NY.votos(p, e);      // los votos que entraron mientras cargaba
+      p.classList.add('ya'); void p.offsetWidth; p.classList.add('ve');
+      if (n.k === 'elenco' && !n.fondo) elenco(p, n);
+      if (n.gana) p.append(NY.confeti(1280, () => act === p));
+      if (!v) return new Promise(ok => { requestAnimationFrame(() => requestAnimationFrame(ok)); setTimeout(ok, 80); });
+      tocar(v); return new Promise(ok => { if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(ok); setTimeout(ok, 300); });      // lo viejo tapa hasta que el video tenga un cuadro puesto
+    }, () => [...base.children].forEach(x => { if (x !== act) soltar(x); }), !!tapada || (e.k === 'negro'));
   }
   function elenco(p, n) {
     const l = n.nombres || [], caja = p.querySelector('.nom'), s = Math.max(.6, +n.seg || 1.6) * 1000;

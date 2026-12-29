@@ -86,3 +86,14 @@ dialog{background:var(--panel);color:var(--tx);border:0;border-radius:16px;paddi
 .penumbra{position:absolute;inset:0;background:radial-gradient(ellipse at 50% 50%,transparent 35%,#000c 100%);opacity:.35;animation:penumbra .9s ease-in-out infinite alternate}@keyframes penumbra{to{opacity:1}}
 .late{animation:late 1s ease-in-out infinite}@keyframes late{50%{transform:scale(1.035)}}.ve .gana{animation:sale .6s cubic-bezier(.2,1.5,.4,1) both}@keyframes sale{from{transform:scale(.3);opacity:0}}.mini *{animation:none!important}
 @media(prefers-reduced-motion:reduce){.pan *{animation:none!important}}
+/* Debates con la estetica de las filminas hechas (show.estilo.debate = 'costado') */
+.costado .barra{display:contents}.costado .riel{position:absolute;border:0;background:#ede4c9}.costado .lleva{background:#cdb06a}.costado .va .lleva{background:linear-gradient(90deg,#a5781a,#d8ad3f)}
+.costado .barra em{position:absolute;display:flex;align-items:center;justify-content:flex-end;font:400 6.4cqw/1 Limelight,serif;color:#8b6513;padding:0}
+.costado .rot,.costado .empate,.rot2{color:#8b6513}.costado .rot{letter-spacing:.1em;text-indent:.1em}
+.costado .oros{align-items:flex-start;line-height:1}.costado .oros>div{background:linear-gradient(#d8ad3f 14%,#a5781a 84%);-webkit-background-clip:text;background-clip:text;color:transparent;padding-right:.05em}
+.lado{position:absolute;left:43.125%;top:0;height:100%;width:52.6%;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;gap:2.6cqw;padding-top:1cqw}
+.rot2{font:700 3.6cqw/1 Josefin,sans-serif;letter-spacing:.1em;white-space:nowrap}.caja{position:relative}.lado .oros{position:static}
+.linea{margin-top:1.7cqw;height:.32cqw;width:100%;background:#bc8e27;transform-origin:0 50%}.ve .linea{animation:crece 1.6s .5s cubic-bezier(.3,0,.1,1) both}@keyframes crece{from{transform:scaleX(.18)}}
+/* Pase entre escenas: ver NY.pasador */
+.pan.ya{transition:none}.velos{position:absolute;inset:0;container-type:size;display:grid;place-items:center;pointer-events:none;overflow:hidden}
+.velo{grid-area:1/1;width:min(100cqw,177.778cqh);aspect-ratio:16/9;background:#fdfefc;opacity:0;transition:opacity .32s ease-in-out;will-change:opacity}.velo.ya{transition:none}.velo.glitch{opacity:1;background:none}

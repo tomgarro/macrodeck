@@ -59,7 +59,7 @@ window.NY = window.NY || {};
     // Lo que tiene que mostrar el proyector (objeto simple, viaja entre ventanas)
     escena(it = this.item, fase = this.fase, vivo = true) {
       const s = this.show, clave = (it ? it.id : 'logo') + '|' + fase + (fase === 'voto' && vivo && this.votos ? this.votos.ronda : '');
-      const e = { clave, k: 'logo', logo: this.logo, nombre: s.nombre, estilo: s.estilo };
+      const e = { clave, k: 'logo', logo: this.logo, nombre: s.nombre, estilo: s.estilo, trans: it && it.trans || '' };
       if (!it || fase === 'base') return e;
       if (it.tipo === 'premio') {
         const vv = vivo && this.votos ? this.votos : { cands: it.cands.slice(0, NY.LETRAS.length).map(c => ({ n: c.n, v: 0 })), ronda: 1 };

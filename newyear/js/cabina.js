@@ -121,8 +121,20 @@ NY.iniciarCabina = async function () {
     try { localStorage.setItem('ny_pos', JSON.stringify(motor.guardarPos())); } catch (e) {}
     emitir(); monitores(); lista(); voto(); marcar(); relojes(); espejo(); chips();
   }
+  // Sin proyector, "Al aire" hace el mismo pase que se ve en la sala. Con el proyector abierto cambia al toque: ahi lo que importa es la respuesta
+  const pase = NY.pasador(); let aireClave = null, pasando = '';
   function monitores() {
-    const s = motor.siguiente(), op = { mini: true, minis };
+    const e = motor.escena(), clave = estado().e.clave, caja = $('aire'), viejo = caja.querySelector('.pan');
+    if (pasando === clave && !motor.tapa) { siguiente(); return; }
+    if (huboPant || !movio || motor.tapa || !viejo || clave === aireClave || caja.dataset.tapa) { pasando = ''; pase.soltar(); aireClave = clave; caja.dataset.tapa = motor.tapa || ''; monitorear(); caja.append(pase.caja); return; }
+    pasando = clave; siguiente(); const nuevo = NY.dibujar(e, { mini: true, minis }); if (pase.caja.parentNode !== caja) caja.append(pase.caja);
+    Promise.race([Promise.all([...nuevo.querySelectorAll('img')].map(i => i.lista || i.decode().catch(() => {}))), new Promise(ok => setTimeout(ok, 800))]).then(() => {
+      if (pasando !== clave) return;
+      return pase.pasar(viejo, nuevo, e, () => { pasando = ''; aireClave = clave; monitorear(); caja.append(pase.caja); return new Promise(ok => setTimeout(ok, 60)); }, () => {});
+    });
+  }
+  function monitorear() {
+    const op = { mini: true, minis };
     const aire = motor.tapa === 'negro' ? { k: 'negro' } : motor.tapa === 'logo' ? motor.escena(null, '') : motor.escena();
     const v = enVivo(), tapado = !!motor.tapa;
     if (v) { let p = $('aire').querySelector('.vivo'); if (!p || !p.contains(v)) { p = NY.dibujar(motor.escena(), op); p.classList.add('vivo'); p.replaceChildren(v); $('aire').replaceChildren(p); if (v.src && !tapado) v.play().catch(() => {}); } [...$('aire').children].slice(1).forEach(x => x.remove()); if (tapado) $('aire').append(NY.dibujar(aire, op)); }      // el video no se saca de la pagina mientras corre: se frenaria
@@ -131,6 +143,10 @@ NY.iniciarCabina = async function () {
       if (!movio && !huboPant && !tapado && motor.item && e.k === 'video' && e.media) $('aire').append(h('button.repro', { title: 'Reproducir acá', onclick: () => { movio = true; entro = Date.now(); festejar(); monitores(); } }, '▶'));      // recien recargada la pagina
     }
     if (papel) $('aire').append(papel);
+    siguiente();
+  }
+  function siguiente() {
+    const s = motor.siguiente(), op = { mini: true, minis };
     $('sigue').replaceChildren(s ? NY.dibujar(motor.escena(s.it, s.fase, false), op) : NY.dibujar(motor.escena(null, ''), op));
     $('aire-n').textContent = motor.item ? nom(motor.item) + (NY.FASES[motor.fase] ? ' · ' + NY.FASES[motor.fase] : '') : motor.fin ? 'Fin del show' : 'Antes de empezar';
     $('sigue-n').textContent = s ? nom(s.it) + (NY.FASES[s.fase] ? ' · ' + NY.FASES[s.fase] : '') : 'No queda nada';
@@ -229,7 +245,7 @@ NY.iniciarCabina = async function () {
     if (it) {
       const i = show.items.indexOf(it); q.push(h('h2', NY.TIPOS[it.tipo]));
       if (['video', 'imagen', 'musica', 'negro'].includes(it.tipo)) q.push(campo('Nombre en la lista', texto(it, 'nombre', nom(it))));
-      if (it.tipo === 'filmina') q.push(campo('Nombre (lo ve solo la cabina)', texto(it, 'nombre')), campo('Archivo de la filmina ' + it.num, elegir(it, 'media', ['imagen', 'video'], 'Sin archivo', () => { it.clase = it.media && media[it.media] ? media[it.media].tipo : ''; })), h('label.chk', h('input', { type: 'checkbox', checked: !!it.base, onchange: e => { it.base = e.target.checked; cambio(); editor(); } }), h('span', 'Es una BASE (si falta su archivo, repite la anterior)')), campo('Cuenta regresiva en la cabina, en segundos (0 = no)', num(it, 'crono', 0, 600, 5)), campo('Volumen, si es un video', h('input', { type: 'range', min: 0, max: 100, value: it.vol, oninput: e => { it.vol = +e.target.value; guardar(); emitir(); } })));
+      if (it.tipo === 'filmina') q.push(campo('Nombre (lo ve solo la cabina)', texto(it, 'nombre')), campo('Archivo de la filmina ' + it.num, elegir(it, 'media', ['imagen', 'video'], 'Sin archivo', () => { it.clase = it.media && media[it.media] ? media[it.media].tipo : ''; })), h('label.chk', h('input', { type: 'checkbox', checked: !!it.base, onchange: e => { it.base = e.target.checked; cambio(); editor(); } }), h('span', 'Es una BASE (si falta su archivo, repite la anterior)')), campo('Cómo entra', sel1(it, 'trans', { '': 'Fundido suave', glitch: 'Glitch', corte: 'Corte seco' })), campo('Cuenta regresiva en la cabina, en segundos (0 = no)', num(it, 'crono', 0, 600, 5)), campo('Volumen, si es un video', h('input', { type: 'range', min: 0, max: 100, value: it.vol, oninput: e => { it.vol = +e.target.value; guardar(); emitir(); } })));
       if (it.tipo === 'video') q.push(campo('Video', elegir(it, 'media', ['video'], 'Elegí un video')), campo('Al terminar', sel1(it, 'fin', { logo: 'Mostrar el logo', seguir: 'Seguir solo con lo próximo', quieto: 'Quedar en el último cuadro', loop: 'Repetir' })), campo('Volumen de este video', h('input', { type: 'range', min: 0, max: 100, value: it.vol, oninput: e => { it.vol = +e.target.value; guardar(); emitir(); } })));
       if (it.tipo === 'imagen') q.push(campo('Imagen', elegir(it, 'media', ['imagen'], 'Elegí una imagen')), campo('Texto al pie (opcional)', texto(it, 'texto')));
       if (it.tipo === 'placa') q.push(campo('Título', texto(it, 'titulo')), campo('Debajo', texto(it, 'sub')), campo('Placa propia', elegir(it, 'fondo', ['imagen'], 'La de la app')));

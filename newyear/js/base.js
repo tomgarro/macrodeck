@@ -83,7 +83,7 @@ window.NY = window.NY || {};
   NY.itemNuevo = tipo => Object.assign({ id: NY.id(), tipo, nombre: '' }, {
     placa: { titulo: 'Título', sub: '', fondo: '' }, video: { media: '', vol: 100, fin: 'logo' }, imagen: { media: '', texto: '' },
     elenco: { titulo: 'Con', nombres: [], seg: 1.6, fondo: '' }, noticia: { titulo: 'Titular', media: '' },
-    premio: { titulo: 'Nuevo premio', cands: [], ganador: '', voto: false, redoble: false, seg: 4, foto: '', placas: {} }, filmina: { num: 0, media: '', clase: '', base: false, rol: '', opc: false, vol: 100, plan: 0, crono: 0 }, bloque: { titulo: 'Bloque' }, musica: {}, negro: {},
+    premio: { titulo: 'Nuevo premio', cands: [], ganador: '', voto: false, redoble: false, seg: 4, foto: '', placas: {} }, filmina: { num: 0, media: '', clase: '', base: false, rol: '', opc: false, vol: 100, plan: 0, crono: 0, trans: '' }, bloque: { titulo: 'Bloque' }, musica: {}, negro: {},
   }[tipo]);
   NY.nombreItem = (it, media) => it.tipo === 'filmina' ? it.num + ' · ' + (it.nombre || (it.base ? 'BASE' : 'Filmina')) : it.nombre || (it.tipo === 'elenco' ? 'Elenco' : it.titulo) || (it.media && media && media[it.media] && media[it.media].nombre) || NY.TIPOS[it.tipo] || '';
   NY.showNuevo = () => ({ v: 1, nombre: 'Mi show', logo: '', items: [], teclas: NY.teclasFabrica(), vol: { efectos: 80, musica: 70, video: 100 } });

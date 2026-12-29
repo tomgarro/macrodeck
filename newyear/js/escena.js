@@ -44,6 +44,11 @@ window.NY = window.NY || {};
     const rotulo = t => est.titulo && tinta(T(t, 'lime', est.titulo.y || 150, 1100, 120, 100, { ren: 2 }), est.titulo.color);
     const tinta = (el, c) => { if (c) el.style.color = c; return el; }, est = e.estilo || {};
     const barras = () => tinta(h('div.barras' + (e.cands.length > 5 ? '.muchas' : ''), { style: lugar(230, (est.voto || {}).y || 410, 1460, 540) }, e.cands.map((c, i) => h('div.barra', h('b', NY.LETRAS[i]), h('span.n', c.n), h('div.riel', h('div.lleva')), h('em', '0')))), (est.voto || {}).color);
+    // Estilo "costado" (show.estilo.debate), igual a las filminas que vienen hechas: votacion de a dos con el nombre sobre su barra, y ganador alineado a la izquierda
+    const may = t => String(t || '').toLocaleUpperCase('es'), costado = est.debate === 'costado' && e.fondo;
+    const duelo = () => { p.classList.add('costado'); suya(T(may(e.titulo), 'jose.rot', 78, 1250, 76, 72), e.ronda > 1 && T('¡Empate! Se vota de nuevo', 'jose.empate', 178, 1000, 54, 44),
+      ...e.cands.map((c, i) => { const y = i ? 722 : 298, n = T(may(c.n), 'lime.oros', y, 960, 130, 124); n.style.left = 390 / 19.2 + '%'; return h('div.barra', h('div.riel', { style: lugar(390, y + 146, 1140, 34) }, h('div.lleva')), n, h('em', { style: lugar(1370, y, 160, 130) }, '0')); })); };
+    const premiado = () => { p.classList.add('costado'); const n = T(may(e.ganador || '…'), 'lime.oros', 0, 1010, 400, 200, { ren: 2 }); n.removeAttribute('style'); ajustar(n); suya(h('div.lado', h('div.rot2', may(e.titulo)), h('div.caja', n, h('div.linea')))); };
     switch (e.k) {
       case 'negro': break;
       case 'video':
@@ -57,12 +62,13 @@ window.NY = window.NY || {};
       case 'premio': if (e.fondo) { suya(); break; } placa('premio', dibujo(e, 960, 260, 109), T(e.titulo, 'lime', 577, 940, 156, 132, { ren: 2 })); break;
       case 'nominados': if (e.fondo) { suya(); break; } placa('panel', T(e.titulo, 'lime', 135, 640, 100, 84, { ren: 2 }), T('Nominados', 'jose', 332, 1200, 58, 48), T(e.nombres || [], 'lime.entra', 430, 1500, 480, 130, { ren: 4 })); break;
       case 'voto':
+        if (costado && e.cands.length === 2) { duelo(); NY.votos(p, e); break; }
         if (e.fondo) { suya(rotulo(e.titulo), e.ronda > 1 && T('¡Empate! Se vota de nuevo', 'jose.empate', 352, 1000, 54, 44), barras()); NY.votos(p, e); break; }
         placa('panel', T(e.titulo, 'lime', 135, 640, 100, 84, { ren: 2 }), T(e.ronda > 1 ? '¡Empate! Se vota de nuevo' : 'Votación en vivo', 'jose', 332, 1200, 58, 48),
           barras());
         NY.votos(p, e); break;
       case 'redoble': placa('redoble', h('div.penumbra'), T(e.titulo, 'jose.oro', 452, 1180, 54, 46), T('Y el premio es para…', 'lime.oro.late', 512, 1180, 118, 108)); break;
-      case 'ganador': if (e.fondo) { const g = est.ganador || {}; suya(rotulo(e.titulo), tinta(T(e.ganador || '…', 'lime.gana', g.y == null ? 440 : g.y, g.w || 1200, g.a || 200, 190), g.color || '#111')); break; } placa('ganador', dibujo(e, 960, 217, 84), T(e.ganador || '…', 'lime.oro.gana', 507, 1120, 186, 190), T(e.titulo, 'lime', 843, 1300, 76, 66)); break;
+      case 'ganador': if (costado) { premiado(); break; } if (e.fondo) { const g = est.ganador || {}; suya(rotulo(e.titulo), tinta(T(e.ganador || '…', 'lime.gana', g.y == null ? 440 : g.y, g.w || 1200, g.a || 200, 190), g.color || '#111')); break; } placa('ganador', dibujo(e, 960, 217, 84), T(e.ganador || '…', 'lime.oro.gana', 507, 1120, 186, 190), T(e.titulo, 'lime', 843, 1300, 76, 66)); break;
       case 'prueba': add(h('div.prueba', h('div.centro', h('div.tit', 'New Year'), h('div.sub', 'Si ves los cuatro bordes dorados completos, el proyector está bien')))); break;
       default: {
         if (e.logo) { add(img(e.logo, 'logo')); break; }
@@ -71,6 +77,49 @@ window.NY = window.NY || {};
       }
     }
     return p;
+  };
+  // ---- Pase de una escena a otra. Si las dos comparten el marco (show.estilo.marcos = poligonos con la zona de adentro, en %), el marco queda quieto y solo lo de adentro
+  // pasa por blanco; si no, pasa por blanco la pantalla entera. e.trans: 'corte' = sin pase, 'glitch' = bandas corridas. Solo se anima la opacidad: anda en compus modestas
+  const SUBE = 320, espera = ms => new Promise(ok => setTimeout(ok, ms)), figura = p => p && (p.querySelector('video') || p.querySelector('img'));
+  const medida = f => [f.videoWidth || f.naturalWidth || 0, f.videoHeight || f.naturalHeight || 0];
+  // Miniatura de 60x34 por reducciones a la mitad: sin eso, un video y una imagen iguales dan bordes distintos. null = todavia no hay cuadro para leer
+  const pasos = [960, 480, 240, 120, 60].map(w => { const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * 9 / 16); return c.getContext('2d', { willReadFrequently: true }); });
+  function puntos(p) {
+    let f = figura(p); const [w, a] = f ? medida(f) : [0, 0]; if (!w || Math.abs(w / a - 16 / 9) > .02) return null;
+    try { for (const x of pasos) { const c = x.canvas; x.clearRect(0, 0, c.width, c.height); x.drawImage(f, 0, 0, c.width, c.height); f = c; } const d = pasos[4].getImageData(0, 0, 60, 34).data; return d[3] ? d : null; } catch (x) { return null; }
+  }
+  const adentro = (g, x, y) => { let r = false; for (let i = 0, j = g.length - 1; i < g.length; j = i++) { const [a, b] = g[i], [c, d] = g[j]; if (b > y !== d > y && x < (c - a) * (y - b) / (d - b) + a) r = !r; } return r; };
+  // Mismo marco = afuera del poligono los dos dibujos coinciden y hay algo dibujado (dos fondos lisos no son un marco)
+  NY.mismoMarco = async (viejo, nuevo, marcos) => {
+    if (!Array.isArray(marcos) || !marcos.length) return -1; const a = puntos(viejo); let b = a && puntos(nuevo); for (let i = 0; a && !b && i < 8; i++) { await espera(25); b = puntos(nuevo); } if (!b) return -1;
+    return marcos.findIndex(g => { let n = 0, mal = 0, oro = 0; for (let y = 0; y < 34; y++) for (let x = 0; x < 60; x++) { if (adentro(g, (x + .5) / .6, (y + .5) / .34)) continue; const i = (y * 60 + x) * 4; n++; if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 60) mal++; if (a[i + 2] < 190) oro++; } return n && mal / n < .02 && oro / n > .2; });
+  };
+  NY.pasador = function () {
+    const caja = h('div.velos'), velos = {}; let turno = 0, corta = null;
+    const velo = (k, g) => velos[k] || (velos[k] = h('div.velo', g ? { style: 'clip-path:polygon(' + g.map(q => q[0] + '% ' + q[1] + '%').join(',') + ')' } : {}), caja.append(velos[k]), velos[k]);
+    const bajar = ya => { void caja.offsetWidth; Object.values(velos).forEach(v => { v.classList.toggle('ya', !!ya); v.style.opacity = 0; }); };
+    function glitch(viejo, nuevo) {      // bandas que se corren y cambian una sola vez cada una: disruptivo, pero sin destellos de pantalla completa
+      const c = h('canvas.velo.glitch', { width: 960, height: 540 }), x = c.getContext('2d'), foto = Object.assign(document.createElement('canvas'), { width: 960, height: 540 }), N = 20, A = 540 / N, DURA = 750;
+      const fv = figura(viejo), fn = figura(nuevo); try { if (fv) foto.getContext('2d').drawImage(fv, 0, 0, 960, 540); } catch (e) {}
+      const cuando = Array.from({ length: N }, () => 120 + Math.random() * 430), t0 = performance.now(); caja.append(c);
+      const paso = () => {
+        const t = performance.now() - t0; if (t > DURA || !c.isConnected) return fin(); const f = Math.sin(Math.PI * Math.min(1, t / DURA));
+        for (let i = 0; i < N; i++) { const s = t > cuando[i] ? fn : foto, d = Math.random() < .55 ? (Math.random() - .5) * 260 * f : 0; if (!s) continue; const [w, a] = s === foto ? [960, 540] : medida(s); if (!w) continue; const y = i * A; for (const o of d ? [d, d - Math.sign(d) * 960] : [0]) x.drawImage(s, 0, a * i / N, w, a / N, o, y, 960, A); }
+        for (let i = 0; i < 5; i++) { x.globalAlpha = .75 * f; x.fillStyle = ['#00d5e0', '#e0007a', '#151512'][i % 3]; x.fillRect(Math.random() * 900, Math.random() * 530, 40 + Math.random() * 170, 4 + Math.random() * 12); } x.globalAlpha = 1;
+      };
+      const reloj = setInterval(paso, 65), fin = () => { clearInterval(reloj); c.remove(); if (corta === fin) corta = null; }; corta = fin; paso();
+    }
+    // poner() mete lo nuevo DEBAJO de lo viejo y avisa cuando ya se ve; quitar() saca lo viejo. Devuelve false si en el medio se pidio otra cosa
+    async function pasar(viejo, nuevo, e, poner, quitar, seco) {
+      const yo = ++turno, tr = e.trans; if (corta) corta();
+      if (!viejo || seco || tr === 'corte' || tr === 'glitch') { const l = poner(); if (viejo && !seco) await l; if (yo !== turno) { quitar(); return false; } if (viejo && !seco && tr === 'glitch') glitch(viejo, nuevo); quitar(); bajar(true); return true; }
+      const marcos = (e.estilo || {}).marcos, k = await NY.mismoMarco(viejo, nuevo, marcos); if (yo !== turno) return false;
+      const v = k < 0 ? velo('todo') : velo(k, marcos[k]);
+      void v.offsetWidth; const va = +getComputedStyle(v).opacity; v.classList.remove('ya'); v.style.opacity = 1;
+      await espera(SUBE * (1 - va) + 20); if (yo !== turno) return false;
+      const l = poner(); await l; quitar(); if (yo !== turno) return false; bajar(); return true;
+    }
+    return { caja, pasar, soltar() { turno++; if (corta) corta(); bajar(true); } };
   };
   // Confeti de los ganadores: 9 segundos encima de lo que haya (imagen, video o placa). Un solo lienzo de W x W*9/16 y 170 papeles, para compus modestas. sigue() = false lo corta
   NY.confeti = function (W, sigue) {
