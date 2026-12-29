@@ -38,6 +38,8 @@ Tecla musical (`accion: 'musical'`): `modo` (una_vez, loop, intro_loop, mantener
 
 Sin la ventana del proyector, los videos se reproducen con sonido en "Al aire", para mirar o ensayar. Si esa ventana se abrió alguna vez desde que se cargó la página, la cabina ya no los reproduce.
 
+Al cambiar de versión, cambiarla también en los `?v=` de `index.html`: GitHub Pages deja que el navegador guarde cada archivo 10 minutos, y sin eso se mezclan archivos viejos y nuevos.
+
 Reglas:
 - **Versión** en `index.html` (meta) y `app.json`, iguales. Se actualiza sola, salvo con el proyector abierto, el Macrodeck conectado o editando.
 - **Nada del show real sin cifrar en el repo**: se publica en una web abierta. Lo único que va es `avance/`, cifrado. La clave no se escribe nunca en el repo ni en los commits.

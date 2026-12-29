@@ -29,7 +29,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.includes('/avance/')) return;   // el show en curso ya queda guardado en la app
   if (url.pathname.endsWith('/app.json') && url.search.includes('t=')) return;   // update checks always go to the network
-  const key = req.mode === 'navigate' ? 'index.html' : req;
+  const key = req.mode === 'navigate' ? 'index.html' : url.search.startsWith('?v=') ? url.origin + url.pathname : req;   // ?v= solo evita copias viejas del navegador: se guarda una sola por archivo
   e.respondWith(new Promise((resolve) => {
     let done = false;
     const fromCache = () => caches.match(key, { ignoreSearch: req.mode === 'navigate' });
