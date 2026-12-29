@@ -22,6 +22,7 @@ flowchart LR
 | `js/audio.js` | efectos, redoble, música, tono que mantiene despierto al parlante Bluetooth |
 | `js/mesa.js` | qué se le manda al Macrodeck |
 | `js/archivos.js` | cargar archivos, guardar y cargar carpeta. `NY.APP` lista los archivos de la app: **igual que `SHELL` en `sw.js`** |
+| `js/avance.js`, `avance/*.bin` | el show real, cifrado, para verlo en la web mientras se arma. Lo sube un script de la PC de Tom; sin el link con la clave no se lee nada |
 | `js/protocolo.js`, `transporte.js`, `iconos_datos.js` | copias de `app-dnd/js/`: si cambian allá, copiarlas |
 | `js/sonidos_datos.js` | sonidos y video de prueba, hechos por código (`herramientas/newyear_sonidos.py`) |
 
@@ -37,7 +38,7 @@ Tecla musical (`accion: 'musical'`): `modo` (una_vez, loop, intro_loop, mantener
 
 Reglas:
 - **Versión** en `index.html` (meta) y `app.json`, iguales. Se actualiza sola, salvo con el proyector abierto, el Macrodeck conectado o editando.
-- **Nada del show real en el repo**: se publica en una web abierta. Los shows van en `show.json` aparte.
+- **Nada del show real sin cifrar en el repo**: se publica en una web abierta. Lo único que va es `avance/`, cifrado. La clave no se escribe nunca en el repo ni en los commits.
 - El mapa de teclas de la e-Paper tarda unos 15 s en redibujar: no cambiarlo durante el show. En votación solo cambian OLED y LEDs.
 - No tiene avisos push ni ícono para la tablet: no se usa ahí.
 - Al actualizarse, el `sw.js` de D&D borra las cachés de las otras apps del mismo sitio. New Year repone la suya al abrir con internet y el chequeo lo confirma.

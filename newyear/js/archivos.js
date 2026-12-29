@@ -28,7 +28,7 @@ window.NY = window.NY || {};
   const limpio = s => s.normalize('NFC').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 80) || 'archivo';
   // Archivos de la propia app, para que el pendrive ande solo (sin internet, abriendo index.html)
   NY.APP = ['index.html', 'app.css', 'app.json', 'manifest.webmanifest', 'sw.js', 'tom-update.js', 'fonts/limelight.woff2', 'fonts/josefin.woff2', 'fonts/josefin-700.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/favicon-32.png',
-    'js/protocolo.js', 'js/transporte.js', 'js/iconos_datos.js', 'js/sonidos_datos.js', 'js/base.js', 'js/motor.js', 'js/audio.js', 'js/escena.js', 'js/pantalla.js', 'js/mesa.js', 'js/archivos.js', 'js/cabina.js', 'js/arranque.js',
+    'js/protocolo.js', 'js/transporte.js', 'js/iconos_datos.js', 'js/sonidos_datos.js', 'js/base.js', 'js/motor.js', 'js/audio.js', 'js/escena.js', 'js/pantalla.js', 'js/mesa.js', 'js/archivos.js', 'js/avance.js', 'js/cabina.js', 'js/arranque.js',
   'fondos/portada.jpg', 'fondos/premio.jpg', 'fondos/panel.jpg', 'fondos/redoble.jpg', 'fondos/ganador.jpg'];
   NY.exportar = async function (show, media, decir, dir) {
     dir = dir || await showDirectoryPicker({ mode: 'readwrite', id: 'newyear' });

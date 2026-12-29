@@ -263,6 +263,28 @@ NY.iniciarCabina = async function () {
   async function cargar(carpeta) { const f = await pedirArchivos(carpeta ? '' : '.json', false, carpeta); if (f.length) await cargarShow(f); }
   async function cargarShow(files) { try { const r = await NY.importar(files, avisar); await poner(r.show); avisar(r.faltan.length ? 'Cargado, pero falta: ' + r.faltan.join(', ') : 'Show cargado' + (r.filminas && r.filminas.cargadas.length ? ': ' + resumen(r.filminas) : ''), r.faltan.length); } catch (e) { avisar('No se pudo cargar: ' + e.message, 1); } }
   async function poner(s) { media = {}; minis = {}; for (const m of await db.todas()) { const { blob, ...r } = m; media[m.id] = r; if (m.mini) minis[m.id] = m.mini; } show = s; motor = new NY.Motor(show); sel = null; selTecla = -1; audio.cortar(); audio.ponerVol(show.vol); vols(); teclado(); mesa.mapa(show.teclas); await db.guardar('show', JSON.parse(JSON.stringify(show))); precargar(); pintar(); editor(); }
+  // En la web, con el link de avance: al abrir, y cada vez que se vuelve a la pestana, trae lo nuevo. Si aca se toco algo, pregunta antes de pisarlo
+  let bajando = false, visto = '';
+  const leer = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, rotular = () => { const a = leer('ny_avance_v'); $('avance').textContent = a && NY.avance.clave ? 'Actualizado ' + a.split('|')[1] : ''; };
+  async function avance(primera) {
+    if (!NY.avance.clave || bajando) return; bajando = true;
+    try {
+      const ind = await NY.avance.indice(), v = ind.v + '|' + ind.cuando;
+      const traer = async () => {
+        bajando = true;
+        try {
+          const it = motor.item, num = it && (it.num != null ? it.num : it.nums && it.nums[0]), r = await NY.importar(await NY.avance.archivos(ind, avisar), avisar); await poner(r.show);
+          try { localStorage.setItem('ny_avance_v', v); localStorage.setItem('ny_avance_show', JSON.stringify(show)); } catch (e) {}
+          const i = num == null ? -1 : show.items.findIndex(x => x.num === num || (x.nums && x.nums[0] === num)); if (i >= 0) { motor.ir(i); otra++; pintar(); }
+          rotular(); avisar('Show al día. ' + resumen(r.filminas) + (r.faltan.length ? '. Ojo: ' + r.faltan.join(' · ') : ''), 1);
+        } catch (e) { avisar('No se pudo bajar el show: ' + e.message, 1); } finally { bajando = false; }
+      };
+      rotular(); if (leer('ny_avance_v') === v) return;
+      if (primera || (!NY.enShow() && leer('ny_avance_show') === JSON.stringify(show))) return await traer();
+      if (visto !== v) { visto = v; preguntar('Hay una versión nueva del show (' + ind.cuando + '). Si la cargás, se pierde lo que hayas cambiado en este navegador.', 'Cargar', traer); }
+    } catch (e) { if (e.name === 'OperationError') localStorage.removeItem('ny_avance_clave'); avisar(e.name === 'OperationError' ? 'El link del show no es el correcto' : 'No pude ver si hay cambios del show: ' + e.message, 1); } finally { bajando = false; }
+  }
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && avance());
   async function prueba() { let v = Object.values(media).find(m => m.id === 'prueba'); if (!v) { const b = NY.dataBlob(NY.VIDEO_PRUEBA); v = await NY.meter(new File([b], 'Video de prueba.webm', { type: 'video/webm' }), 'prueba'); } await poner(NY.showPrueba('prueba')); avisar('Show de prueba listo: apretá GO'); }
   const precargar = () => audio.cargarTeclas(show.teclas.flatMap(k => k.sonidos || []).filter(x => x[0] === '*' || media[x])) && audio.cargar([...Object.keys(INT), ...show.teclas.flatMap(k => [k.sonido, k.alSoltar]), ...show.items.flatMap(i => [i.musica, i.comodin])].filter(x => x && (x[0] === '*' || media[x])));
   addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
@@ -295,7 +317,7 @@ NY.iniciarCabina = async function () {
     const d = h('dialog', h('h2', '¿Por dónde sale el sonido?'), h('p.suave', 'Si el parlante figura dos veces, no elijas "manos libres": suena a teléfono.'), h('div.col', [{ deviceId: '', label: 'La que use la compu' }, ...ds.filter(x => !['default', 'communications'].includes(x.deviceId))].map(x => h('button' + (x.deviceId === salidaId ? '.primario' : ''), { onclick: async () => { try { await audio.salida(x.deviceId); salidaId = x.deviceId; localStorage.setItem('ny_salida', salidaId); emitir(); d.close(); sonar('*chan'); } catch (e) { avisar('Esa salida no responde', 1); } } }, x.label || 'Salida')))); d.onclose = () => d.remove(); document.body.append(d); d.showModal();
   }
   document.body.replaceChildren(
-    h('header', h('h1', 'New Year'), chip('c-pant', () => pant ? completar() : abrirPantalla()), chip('c-mesa', () => { audio.despertar(); if (mesa.conectado) return preguntar('¿Desconectar el Macrodeck?', 'Desconectar', () => mesa.desconectar()); if (!MD.BleTransport.disponible()) return avisar('Este navegador no tiene Bluetooth: usá Chrome', 1); mesa.conectar().catch(() => {}); }), h('span.chip', { id: 'c-bat' }, h('i'), h('span')), h('div.crece'), h('button', { onclick: elegirSalida }, 'Parlante'), h('button', { onclick: chequeo }, 'Chequeo'), h('button', { id: 'b-edit', 'aria-pressed': 'false', onclick: () => { editando = !editando; document.body.classList.toggle('editando', editando); $('b-edit').textContent = editando ? 'Volver al show' : 'Editar'; $('b-edit').setAttribute('aria-pressed', editando); lista(); marcar(); editor(); } }, 'Editar'), h('div.reloj', h('b', { id: 'crono', title: 'Tiempo de show (clic para poner en cero)', onclick: () => preguntar('¿Volver al principio del show y poner el reloj en cero?', 'Volver', () => { audio.cortar(); motor = new NY.Motor(show); otra++; alEntrar(); pintar(); }) }), h('small', { id: 'hora' }))),
+    h('header', h('h1', 'New Year'), h('small.suave', { id: 'avance' }), chip('c-pant', () => pant ? completar() : abrirPantalla()), chip('c-mesa', () => { audio.despertar(); if (mesa.conectado) return preguntar('¿Desconectar el Macrodeck?', 'Desconectar', () => mesa.desconectar()); if (!MD.BleTransport.disponible()) return avisar('Este navegador no tiene Bluetooth: usá Chrome', 1); mesa.conectar().catch(() => {}); }), h('span.chip', { id: 'c-bat' }, h('i'), h('span')), h('div.crece'), h('button', { onclick: elegirSalida }, 'Parlante'), h('button', { onclick: chequeo }, 'Chequeo'), h('button', { id: 'b-edit', 'aria-pressed': 'false', onclick: () => { editando = !editando; document.body.classList.toggle('editando', editando); $('b-edit').textContent = editando ? 'Volver al show' : 'Editar'; $('b-edit').setAttribute('aria-pressed', editando); lista(); marcar(); editor(); } }, 'Editar'), h('div.reloj', h('b', { id: 'crono', title: 'Tiempo de show (clic para poner en cero)', onclick: () => preguntar('¿Volver al principio del show y poner el reloj en cero?', 'Volver', () => { audio.cortar(); motor = new NY.Motor(show); otra++; alEntrar(); pintar(); }) }), h('small', { id: 'hora' }))),
     h('main', h('ol', { id: 'lista' }),
       h('section.medio', h('div.mons', h('figure', h('figcaption', h('b.rojo', 'Al aire'), h('span', { id: 'aire-n' }), h('em', { id: 'aire-t' })), h('div.mon', { id: 'aire' }), h('div.prog', h('i', { id: 'aire-p' }))), h('figure', h('figcaption', h('b', 'Sigue'), h('span', { id: 'sigue-n' })), h('div.mon', { id: 'sigue' }))),
         h('p', { id: 'nota' }), h('div.gofila', h('button', { id: 'go', onclick: () => { audio.despertar(); hacer('go'); } }, 'GO'), h('div', { id: 'debate', hidden: true }, h('small', 'Debate'), h('b'))),
@@ -307,7 +329,8 @@ NY.iniciarCabina = async function () {
   addEventListener('pointerdown', () => { audio.despertar(); if (salidaId) audio.salida(salidaId).catch(() => {}); precargar(); }, { once: true });
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
   if (location.protocol !== 'file:' && navigator.serviceWorker) navigator.serviceWorker.register('sw.js').then(offline).catch(() => {});
-  if (!guardado) await prueba().catch(() => avisar('No se pudo cargar el show de prueba', 1));
   NY.enShow = () => !!pant || editando || mesa.conectado || audio.sonando > 0;   // con el show armado no se actualiza sola: seria un papelon
+  if (!guardado && !NY.avance.clave) await prueba().catch(() => avisar('No se pudo cargar el show de prueba', 1));
+  avance(!guardado || (show.nombre === 'Show de prueba' && !leer('ny_avance_v')));
   NY.dep = { get motor() { return motor; }, get show() { return show; }, mesa, hacer, tecla };
 };
