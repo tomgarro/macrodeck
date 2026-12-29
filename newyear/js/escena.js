@@ -94,6 +94,8 @@ window.NY = window.NY || {};
     if (!Array.isArray(marcos) || !marcos.length) return -1; const a = puntos(viejo); let b = a && puntos(nuevo); for (let i = 0; a && !b && i < 8; i++) { await espera(25); b = puntos(nuevo); } if (!b) return -1;
     return marcos.findIndex(g => { let n = 0, mal = 0, oro = 0; for (let y = 0; y < 34; y++) for (let x = 0; x < 60; x++) { if (adentro(g, (x + .5) / .6, (y + .5) / .34)) continue; const i = (y * 60 + x) * 4; n++; if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 60) mal++; if (a[i + 2] < 190) oro++; } return n && mal / n < .02 && oro / n > .2; });
   };
+  // Mismo cuadro entero: por ejemplo la BASE y un video que arranca (o termina) en la BASE. Ahi no va ningun blanco: el video ya trae su propio pase
+  NY.mismoCuadro = (viejo, nuevo) => { if (viejo.querySelector('.tx') || nuevo.querySelector('.tx')) return false; const a = puntos(viejo), b = a && puntos(nuevo); if (!b) return false; let mal = 0, oro = 0; for (let i = 0; i < a.length; i += 4) { if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 60) mal++; if (a[i + 2] < 215) oro++; } return mal < 6 && oro > 60; };
   NY.pasador = function () {
     const caja = h('div.velos'), velos = {}; let turno = 0, corta = null;
     const velo = (k, g) => velos[k] || (velos[k] = h('div.velo', g ? { style: 'clip-path:polygon(' + g.map(q => q[0] + '% ' + q[1] + '%').join(',') + ')' } : {}), caja.append(velos[k]), velos[k]);
@@ -114,6 +116,7 @@ window.NY = window.NY || {};
       const yo = ++turno, tr = e.trans; if (corta) corta();
       if (!viejo || seco || tr === 'corte' || tr === 'glitch') { const l = poner(); if (viejo && !seco) await l; if (yo !== turno) { quitar(); return false; } if (viejo && !seco && tr === 'glitch') glitch(viejo, nuevo); quitar(); bajar(true); return true; }
       const marcos = (e.estilo || {}).marcos, k = await NY.mismoMarco(viejo, nuevo, marcos); if (yo !== turno) return false;
+      if (NY.mismoCuadro(viejo, nuevo)) { await poner(); if (yo !== turno) { quitar(); return false; } bajar(); if (viejo.isConnected) { viejo.classList.remove('ya'); viejo.style.opacity = 0; await espera(420); } quitar(); return yo === turno; }
       const v = k < 0 ? velo('todo') : velo(k, marcos[k]);
       void v.offsetWidth; const va = +getComputedStyle(v).opacity; v.classList.remove('ya'); v.style.opacity = 1;
       await espera(SUBE * (1 - va) + 20); if (yo !== turno) return false;
