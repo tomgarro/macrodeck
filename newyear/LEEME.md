@@ -48,3 +48,5 @@ Reglas:
 - Al actualizarse, el `sw.js` de D&D borra las cachés de las otras apps del mismo sitio. New Year repone la suya al abrir con internet y el chequeo lo confirma.
 
 Teclado: Espacio o flecha derecha = GO, flecha izquierda = Volver, B = negro, L = logo, Esc = cortar todo, Q W E R T y A S D F G = las 10 teclas.
+
+Ganadores: toda filmina con `rol: "ganador"` y todo premio en fase ganador llevan confeti (9 s, `NY.confeti` en `escena.js`) y entran sin sonido propio, salvo que se les elija una música. Los efectos se tocan a mano. Sin ventana de proyector, el confeti se ve en "Al aire".

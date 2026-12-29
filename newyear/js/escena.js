@@ -72,6 +72,19 @@ window.NY = window.NY || {};
     }
     return p;
   };
+  // Confeti de los ganadores: 9 segundos encima de lo que haya (imagen, video o placa). Un solo lienzo de W x W*9/16 y 170 papeles, para compus modestas. sigue() = false lo corta
+  NY.confeti = function (W, sigue) {
+    const c = h('canvas.confeti'), H = c.height = W * 9 / 16, x = c.getContext('2d'), k = W / 1280; c.width = W;
+    const col = ['#d4af37', '#e8c773', '#151512', '#8c6a1a'], ps = Array.from({ length: 170 }, () => ({ x: Math.random() * W, y: -Math.random() * H, v: (2.5 + Math.random() * 4) * k, a: Math.random() * 6, r: .04 + Math.random() * .1, w: (6 + Math.random() * 9) * k, c: col[Math.random() * 4 | 0] }));
+    const t0 = performance.now(); let ant = t0;
+    requestAnimationFrame(function paso(t) {
+      if (t - t0 > 9000 || !sigue(c)) return c.remove();
+      const d = Math.max(0, Math.min(3, (t - ant) / 16.7)); ant = t; x.setTransform(1, 0, 0, 1, 0, 0); x.clearRect(0, 0, W, H); x.globalAlpha = Math.min(1, (9000 - (t - t0)) / 1500);
+      for (const q of ps) { q.y += q.v * d; q.a += q.r * d; q.x += Math.sin(q.a) * 1.2 * k * d; if (q.y > H + 20 * k && t - t0 < 5500) q.y = -20 * k; const g = q.a * .5, s = Math.cos(q.a), a = Math.cos(g), b = Math.sin(g); x.fillStyle = q.c; x.setTransform(a, b, -b * s, a * s, q.x, q.y); x.fillRect(-q.w / 2, -q.w / 4, q.w, q.w / 2); }
+      requestAnimationFrame(paso);
+    });
+    return c;
+  };
   NY.votos = function (p, e) {
     const max = Math.max(5, ...e.cands.map(c => c.v)), top = Math.max(1, ...e.cands.map(c => c.v));
     p.querySelectorAll('.barra').forEach((b, i) => { const c = e.cands[i]; if (!c) return; b.querySelector('.lleva').style.transform = 'scaleX(' + c.v / max + ')'; b.querySelector('em').textContent = c.v; b.classList.toggle('va', c.v === top); });

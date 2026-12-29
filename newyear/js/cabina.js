@@ -30,7 +30,7 @@ NY.iniciarCabina = async function () {
   function completar() { if (win && !win.closed) { try { win.postMessage({ t: 'completa' }, { targetOrigin: location.protocol === 'file:' ? '*' : location.origin, delegate: 'fullscreen' }); } catch (e) { win.focus(); } } }
   const alTerminar = () => { const f = motor.item && motor.item.fin; if (f === 'seguir') hacer('go', true); else if (f === 'logo') { motor.tapa = 'logo'; pintar(); } };
   // Sin proyector (para mirar o ensayar), el video se reproduce con sonido en "Al aire". Si la ventana del proyector se abrio alguna vez, no: en pleno show seria un segundo sonido
-  let huboPant = false, vivo = null, movio = false;      // movio: al recargar la pagina no arranca solo, por si el proyector sigue abierto
+  let huboPant = false, vivo = null, movio = false, papel = null;      // movio: al recargar la pagina no arranca solo, por si el proyector sigue abierto
   function enVivo() {
     const e = motor.escena(), clave = estado().e.clave, va = movio && !huboPant && motor.item && e.k === 'video' && e.media;
     if (vivo && (!va || vivo.clave !== clave)) { vivo.v.onended = vivo.v.ontimeupdate = vivo.v.onerror = null; vivo.v.pause(); vivo.v.removeAttribute('src'); vivo.v.load(); vivo = null; }
@@ -60,9 +60,9 @@ NY.iniciarCabina = async function () {
     const it = motor.item, f = motor.fase;
     const falla = () => avisar('Un sonido de este momento no carga', 1);
     if (f === 'redoble') { audio.pararMusica(.3); audio.redoblar('*redoble').catch(falla); if (+it.seg > 0) { autoFin = Date.now() + it.seg * 1000; autoT = setTimeout(() => motor.fase === 'redoble' && hacer('go', true), it.seg * 1000); } return; }
-    if (f === 'ganador') { audio.sonar(it.musica && it.musica !== '*fanfarria' ? '*chan' : '*fanfarria').catch(falla); audio.sonar('*aplausos').catch(falla); if (it.musica && it.musica !== '*fanfarria') audio.tocar(it.musica, true).catch(falla); return; }
+    const gana = !!motor.escena().gana; papel = gana && !huboPant ? NY.confeti(640, c => c === papel) : null;      // sin proyector, el confeti se ve en "Al aire"
+    if (gana) { if (it.musica) audio.tocar(it.musica, true).catch(falla); else audio.pararMusica(.3); return; }      // un ganador entra sin sonido propio: los efectos los toca quien maneja la cabina
     if (f === 'voto') return;
-    if (it && it.tipo === 'filmina' && it.rol === 'ganador' && it.clase !== 'video') { audio.pararMusica(.3); audio.sonar('*fanfarria').catch(falla); audio.sonar('*aplausos').catch(falla); return; }
     if (it && it.musica && it.tipo !== 'premio') audio.tocar(it.musica, it.tipo !== 'musica' || it.bucle !== false).catch(falla); else audio.pararMusica();
   }
   function hacer(a, solo) {
@@ -129,6 +129,7 @@ NY.iniciarCabina = async function () {
       $('aire').replaceChildren(NY.dibujar(aire, op)); const e = motor.escena();
       if (!movio && !huboPant && !tapado && motor.item && e.k === 'video' && e.media) $('aire').append(h('button.repro', { title: 'Reproducir acá', onclick: () => { movio = true; entro = Date.now(); monitores(); } }, '▶'));      // recien recargada la pagina
     }
+    if (papel) $('aire').append(papel);
     $('sigue').replaceChildren(s ? NY.dibujar(motor.escena(s.it, s.fase, false), op) : NY.dibujar(motor.escena(null, ''), op));
     $('aire-n').textContent = motor.item ? nom(motor.item) + (NY.FASES[motor.fase] ? ' · ' + NY.FASES[motor.fase] : '') : motor.fin ? 'Fin del show' : 'Antes de empezar';
     $('sigue-n').textContent = s ? nom(s.it) + (NY.FASES[s.fase] ? ' · ' + NY.FASES[s.fase] : '') : 'No queda nada';
@@ -241,7 +242,7 @@ NY.iniciarCabina = async function () {
           h('label.chk', h('input', { type: 'checkbox', checked: !!it.voto, onchange: e => { it.voto = e.target.checked; cambio(); editor(); } }), h('span', 'Se vota en vivo (2 a 7 nominados)')), !it.voto && campo('Ganador', gan), campo('Foto del ganador (opcional)', elegir(it, 'foto', ['imagen'], 'Sin foto')), h('label.chk', h('input', { type: 'checkbox', checked: !!it.redoble, onchange: e => { it.redoble = e.target.checked; cambio(); editor(); } }), h('span', 'Pantalla "Y el premio es para…" antes del ganador')), it.redoble && campo('Segundos de redoble (0 = espera GO)', num(it, 'seg', 0, 30, .5)),
           ...Object.entries({ premio: 'Placa del premio', nominados: 'Placa de nominados', voto: 'Placa de votación (vacía)', ganador: 'Placa del ganador (sin nombre)' }).filter(([k]) => k === 'premio' || k === 'ganador' || (it.cands.length > 1 && (k === 'nominados' || it.voto))).map(([k, t]) => campo(t, elegir(it.placas, k, ['imagen'], 'La de la app'))));
       }
-      if (it.tipo !== 'bloque') q.push(campo(it.tipo === 'premio' ? 'Música del ganador' : 'Música', elegir(it, 'musica', ['audio'], it.tipo === 'premio' ? 'Fanfarria' : 'Sin música')), campo('Sonido de la tecla Comodín acá', elegir(it, 'comodin', ['audio'], 'El de siempre')), campo('Nota para la cabina', h('textarea', { rows: 2, value: it.nota || '', placeholder: 'Ej.: esperar a que salude', oninput: e => { it.nota = e.target.value; cambio(); } })));
+      if (it.tipo !== 'bloque') q.push(campo(it.tipo === 'premio' ? 'Música del ganador' : 'Música', elegir(it, 'musica', ['audio'], 'Sin música')), campo('Sonido de la tecla Comodín acá', elegir(it, 'comodin', ['audio'], 'El de siempre')), campo('Nota para la cabina', h('textarea', { rows: 2, value: it.nota || '', placeholder: 'Ej.: esperar a que salude', oninput: e => { it.nota = e.target.value; cambio(); } })));
       q.push(h('div.fila', h('button', { disabled: !i, onclick: () => mover(i, i - 1) }, 'Subir'), h('button', { disabled: i === show.items.length - 1, onclick: () => mover(i, i + 1) }, 'Bajar'), h('button', { onclick: () => insertar([Object.assign(JSON.parse(JSON.stringify(it)), { id: NY.id() })]) }, 'Duplicar'), h('button.peligro', { onclick: () => preguntar(`¿Borrar "${nom(it)}"?`, 'Borrar', () => { const id = motor.item && motor.item.id; show.items.splice(show.items.indexOf(it), 1); reubicar(id); sel = null; cambio(); editor(); }) }, 'Borrar')));
     } else if (k) {
       const c = () => { teclado(); mesa.mapa(show.teclas); }; let mt; const luego = () => { teclado(); clearTimeout(mt); mt = setTimeout(() => mesa.mapa(show.teclas), 1500); };

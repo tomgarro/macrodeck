@@ -49,23 +49,12 @@ NY.iniciarPantalla = function () {
     setTimeout(() => viejas.forEach(x => { if (x.video) { x.video.onended = null; x.video.removeAttribute('src'); x.video.load(); } x.remove(); }), 480);
     if (v) tocar(v);
     if (n.k === 'elenco' && !n.fondo) elenco(p, n);
-    if (n.k === 'ganador' && !calmo) confeti(p);
+    if (n.gana) p.append(NY.confeti(1280, () => act === p));
   }
   function elenco(p, n) {
     const l = n.nombres || [], caja = p.querySelector('.nom'), s = Math.max(.6, +n.seg || 1.6) * 1000;
     l.forEach((x, i) => timers.push(setTimeout(() => { caja.classList.remove('entra'); void caja.offsetWidth; NY.escribir(caja, x); caja.classList.add('entra'); }, 500 + i * s)));
     timers.push(setTimeout(() => { caja.classList.remove('entra'); void caja.offsetWidth; NY.escribir(caja, l, { ren: 5, max: 100 }); caja.classList.add('entra'); }, 500 + l.length * s));
-  }
-  function confeti(p) {
-    const c = h('canvas.confeti'), W = c.width = 1280, H = c.height = 720, x = c.getContext('2d'); p.append(c);
-    const col = ['#d4af37', '#e8c773', '#151512', '#8c6a1a'], ps = Array.from({ length: 170 }, () => ({ x: Math.random() * W, y: -Math.random() * H, v: 2.5 + Math.random() * 4, a: Math.random() * 6, r: .04 + Math.random() * .1, w: 6 + Math.random() * 9, c: col[Math.random() * 4 | 0] }));
-    const t0 = performance.now(); let ant = t0;
-    (function paso(t) {
-      if (!p.isConnected || t - t0 > 9000) return c.remove();
-      const d = Math.min(3, (t - ant) / 16.7); ant = t; x.clearRect(0, 0, W, H); x.globalAlpha = Math.min(1, (9000 - (t - t0)) / 1500);
-      for (const q of ps) { q.y += q.v * d; q.a += q.r * d; q.x += Math.sin(q.a) * 1.2 * d; if (q.y > H + 20 && t - t0 < 5500) q.y = -20; x.fillStyle = q.c; x.save(); x.translate(q.x, q.y); x.rotate(q.a * .5); x.scale(1, Math.cos(q.a)); x.fillRect(-q.w / 2, -q.w / 4, q.w, q.w / 2); x.restore(); }
-      requestAnimationFrame(paso);
-    })(t0);
   }
   function tapar(t, esc) {
     const an = tapada; tapada = t; if (t) tapa.replaceChildren(); tapa.className = 'tapa' + (t ? ' ve' : '') + (t === 'negro' || an === 'negro' ? ' lenta' : '');   // el negro entra y sale con fundido

@@ -65,11 +65,11 @@ window.NY = window.NY || {};
         const vv = vivo && this.votos ? this.votos : { cands: it.cands.slice(0, NY.LETRAS.length).map(c => ({ n: c.n, v: 0 })), ronda: 1 };
         Object.assign(e, { k: fase, titulo: it.titulo, nombres: it.cands.map(c => c.n), foto: it.foto, fondo: (it.placas || {})[fase] });
         if (fase === 'voto') Object.assign(e, { cands: vv.cands.map(c => ({ n: c.n, v: c.v })), ronda: vv.ronda });
-        if (fase === 'ganador') e.ganador = (vivo ? this.ganador : it.voto ? '?' : it.ganador) || '';
+        if (fase === 'ganador') e.gana = true, e.ganador = (vivo ? this.ganador : it.voto ? '?' : it.ganador) || '';
         return e;
       }
       if (it.tipo === 'filmina') {
-        const f = it.media ? it : it.base ? this.baseDe(s.items.indexOf(it)) : null; if (!f) return e;
+        const f = it.media ? it : it.base ? this.baseDe(s.items.indexOf(it)) : null; if (it.rol === 'ganador') e.gana = true; if (!f) return e;
         return Object.assign(e, f.clase === 'video' ? { k: 'video', media: f.media, vol: it.vol, fin: it.base ? 'loop' : 'quieto' } : { k: 'imagen', media: f.media });
       }
       if (it.tipo === 'musica') return e;
