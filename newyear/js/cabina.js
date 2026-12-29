@@ -125,7 +125,10 @@ NY.iniciarCabina = async function () {
     const aire = motor.tapa === 'negro' ? { k: 'negro' } : motor.tapa === 'logo' ? motor.escena(null, '') : motor.escena();
     const v = enVivo(), tapado = !!motor.tapa;
     if (v) { let p = $('aire').querySelector('.vivo'); if (!p || !p.contains(v)) { p = NY.dibujar(motor.escena(), op); p.classList.add('vivo'); p.replaceChildren(v); $('aire').replaceChildren(p); if (v.src && !tapado) v.play().catch(() => {}); } [...$('aire').children].slice(1).forEach(x => x.remove()); if (tapado) $('aire').append(NY.dibujar(aire, op)); }      // el video no se saca de la pagina mientras corre: se frenaria
-    else $('aire').replaceChildren(NY.dibujar(aire, op));
+    else {
+      $('aire').replaceChildren(NY.dibujar(aire, op)); const e = motor.escena();
+      if (!movio && !huboPant && !tapado && motor.item && e.k === 'video' && e.media) $('aire').append(h('button.repro', { title: 'Reproducir acá', onclick: () => { movio = true; entro = Date.now(); monitores(); } }, '▶'));      // recien recargada la pagina
+    }
     $('sigue').replaceChildren(s ? NY.dibujar(motor.escena(s.it, s.fase, false), op) : NY.dibujar(motor.escena(null, ''), op));
     $('aire-n').textContent = motor.item ? nom(motor.item) + (NY.FASES[motor.fase] ? ' · ' + NY.FASES[motor.fase] : '') : motor.fin ? 'Fin del show' : 'Antes de empezar';
     $('sigue-n').textContent = s ? nom(s.it) + (NY.FASES[s.fase] ? ' · ' + NY.FASES[s.fase] : '') : 'No queda nada';
