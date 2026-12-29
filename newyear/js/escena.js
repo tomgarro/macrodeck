@@ -80,7 +80,7 @@ window.NY = window.NY || {};
   };
   // ---- Pase de una escena a otra. Si las dos comparten el marco (show.estilo.marcos = poligonos con la zona de adentro, en %), el marco queda quieto y solo lo de adentro
   // pasa por blanco; si no, pasa por blanco la pantalla entera. e.trans: 'corte' = sin pase, 'glitch' = bandas corridas. Solo se anima la opacidad: anda en compus modestas
-  const SUBE = 320, espera = ms => new Promise(ok => setTimeout(ok, ms)), figura = p => p && (p.querySelector('video') || p.querySelector('img'));
+  const SUBE = 420, BAJA = 520, DISUELVE = 1100, espera = ms => new Promise(ok => setTimeout(ok, ms)), figura = p => p && (p.querySelector('video') || p.querySelector('img'));
   const medida = f => [f.videoWidth || f.naturalWidth || 0, f.videoHeight || f.naturalHeight || 0];
   // Miniatura de 60x34 por reducciones a la mitad: sin eso, un video y una imagen iguales dan bordes distintos. null = todavia no hay cuadro para leer
   const pasos = [960, 480, 240, 120, 60].map(w => { const c = document.createElement('canvas'); c.width = w; c.height = Math.round(w * 9 / 16); return c.getContext('2d', { willReadFrequently: true }); });
@@ -97,9 +97,14 @@ window.NY = window.NY || {};
   // Mismo cuadro entero: por ejemplo la BASE y un video que arranca (o termina) en la BASE. Ahi no va ningun blanco: el video ya trae su propio pase
   NY.mismoCuadro = (viejo, nuevo) => { if (viejo.querySelector('.tx') || nuevo.querySelector('.tx')) return false; const a = puntos(viejo), b = a && puntos(nuevo); if (!b) return false; let mal = 0, oro = 0; for (let i = 0; i < a.length; i += 4) { if (Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]) > 60) mal++; if (a[i + 2] < 215) oro++; } return mal < 6 && oro > 60; };
   NY.pasador = function () {
-    const caja = h('div.velos'), velos = {}; let turno = 0, corta = null;
+    const caja = h('div.velos'), velos = {}; let turno = 0, corta = null, fijo = null;
+    // El dorado de un video nunca es igual al de una imagen (y cambia de una compu a otra). Por eso el marco compartido es una sola foto de lo que ya se veia,
+    // que queda quieta encima mientras las filminas usen ese marco: el tono no salta, venga lo que venga abajo
+    const copia = p => { const c = h('canvas.velo.copia', { width: 1920, height: 1080 }), f = figura(p); try { if (f) c.getContext('2d').drawImage(f, 0, 0, 1920, 1080); } catch (e) {} return c; };
+    const fijar = (k, g, viejo) => { if (fijo && fijo.k === k) return; soltarFijo(); const pt = [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0], ...g, g[0], [0, 0]]; fijo = copia(viejo); fijo.k = k; fijo.classList.add('fijo'); fijo.style.clipPath = 'polygon(evenodd,' + pt.map(q => q[0] + '% ' + q[1] + '%').join(',') + ')'; caja.append(fijo); void fijo.offsetWidth; fijo.style.opacity = 1; };
+    const soltarFijo = () => { if (fijo) fijo.remove(); fijo = null; };
     const velo = (k, g) => velos[k] || (velos[k] = h('div.velo', g ? { style: 'clip-path:polygon(' + g.map(q => q[0] + '% ' + q[1] + '%').join(',') + ')' } : {}), caja.append(velos[k]), velos[k]);
-    const bajar = ya => { void caja.offsetWidth; Object.values(velos).forEach(v => { v.classList.toggle('ya', !!ya); v.style.opacity = 0; }); };
+    const bajar = ya => { void caja.offsetWidth; Object.values(velos).forEach(v => { v.classList.toggle('ya', !!ya); v.classList.add('baja'); v.style.opacity = 0; }); };
     function glitch(viejo, nuevo) {      // bandas que se corren y cambian una sola vez cada una: disruptivo, pero sin destellos de pantalla completa
       const c = h('canvas.velo.glitch', { width: 960, height: 540 }), x = c.getContext('2d'), foto = Object.assign(document.createElement('canvas'), { width: 960, height: 540 }), N = 20, A = 540 / N, DURA = 750;
       const fv = figura(viejo), fn = figura(nuevo); try { if (fv) foto.getContext('2d').drawImage(fv, 0, 0, 960, 540); } catch (e) {}
@@ -112,17 +117,21 @@ window.NY = window.NY || {};
       const reloj = setInterval(paso, 65), fin = () => { clearInterval(reloj); c.remove(); if (corta === fin) corta = null; }; corta = fin; paso();
     }
     // poner() mete lo nuevo DEBAJO de lo viejo y avisa cuando ya se ve; quitar() saca lo viejo. Devuelve false si en el medio se pidio otra cosa
-    async function pasar(viejo, nuevo, e, poner, quitar, seco) {
+    async function pasar(viejo, nuevo, e, poner, quitar, seco, foto) {
       const yo = ++turno, tr = e.trans; if (corta) corta();
-      if (!viejo || seco || tr === 'corte' || tr === 'glitch') { const l = poner(); if (viejo && !seco) await l; if (yo !== turno) { quitar(); return false; } if (viejo && !seco && tr === 'glitch') glitch(viejo, nuevo); quitar(); bajar(true); return true; }
+      if (!viejo || seco || tr === 'corte' || tr === 'glitch') { const l = poner(); if (viejo && !seco) await l; soltarFijo(); if (yo !== turno) { quitar(); return false; } if (viejo && !seco && tr === 'glitch') glitch(viejo, nuevo); quitar(); bajar(true); return true; }
       const marcos = (e.estilo || {}).marcos, k = await NY.mismoMarco(viejo, nuevo, marcos); if (yo !== turno) return false;
-      if (NY.mismoCuadro(viejo, nuevo)) { await poner(); if (yo !== turno) { quitar(); return false; } bajar(); if (viejo.isConnected) { viejo.classList.remove('ya'); viejo.style.opacity = 0; await espera(420); } quitar(); return yo === turno; }
+      if (NY.mismoCuadro(viejo, nuevo)) {      // lo viejo se disuelve despacio sobre lo nuevo: solo cambia el tono
+        const arriba = foto ? copia(viejo) : viejo; if (foto) { arriba.style.opacity = 1; caja.append(arriba); }
+        await poner(); soltarFijo(); bajar(); if (yo !== turno) { if (foto) arriba.remove(); quitar(); return false; }
+        arriba.classList.add('disuelve'); void arriba.offsetWidth; arriba.style.opacity = 0; await espera(DISUELVE + 40); if (foto) arriba.remove(); if (yo !== turno) return false; quitar(); return true;
+      }
       const v = k < 0 ? velo('todo') : velo(k, marcos[k]);
-      void v.offsetWidth; const va = +getComputedStyle(v).opacity; v.classList.remove('ya'); v.style.opacity = 1;
+      void v.offsetWidth; const va = +getComputedStyle(v).opacity; v.classList.remove('ya', 'baja'); v.style.opacity = 1; if (k >= 0) fijar(k, marcos[k], viejo);
       await espera(SUBE * (1 - va) + 20); if (yo !== turno) return false;
-      const l = poner(); await l; quitar(); if (yo !== turno) return false; bajar(); return true;
+      const l = poner(); if (k < 0) soltarFijo(); await l; quitar(); if (yo !== turno) return false; bajar(); return true;
     }
-    return { caja, pasar, soltar() { turno++; if (corta) corta(); bajar(true); } };
+    return { caja, pasar, soltar(todo) { turno++; if (corta) corta(); if (todo) { soltarFijo(); caja.querySelectorAll('.copia').forEach(x => x.remove()); } bajar(true); } };
   };
   // Confeti de los ganadores: 9 segundos encima de lo que haya (imagen, video o placa). Un solo lienzo de W x W*9/16 y 170 papeles, para compus modestas. sigue() = false lo corta
   NY.confeti = function (W, sigue) {

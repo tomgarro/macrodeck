@@ -51,7 +51,7 @@ NY.iniciarPantalla = function () {
       base.prepend(p); act = p; p.clave = n.clave; if (n.k === 'voto') NY.votos(p, e);      // los votos que entraron mientras cargaba
       p.classList.add('ya'); void p.offsetWidth; p.classList.add('ve');
       if (n.k === 'elenco' && !n.fondo) elenco(p, n);
-      if (n.gana) p.append(NY.confeti(1280, () => act === p));
+      if (n.gana) pase.caja.append(NY.confeti(1280, () => act === p));
       if (!v) return new Promise(ok => { requestAnimationFrame(() => requestAnimationFrame(ok)); setTimeout(ok, 80); });
       tocar(v); return new Promise(ok => { if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(ok); setTimeout(ok, 300); });      // lo viejo tapa hasta que el video tenga un cuadro puesto
     }, () => [...base.children].forEach(x => { if (x !== act) soltar(x); }), !!tapada || (e.k === 'negro'));

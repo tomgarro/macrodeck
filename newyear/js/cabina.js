@@ -36,9 +36,9 @@ NY.iniciarCabina = async function () {
     if (vivo && (!va || vivo.clave !== clave)) { vivo.v.onended = vivo.v.ontimeupdate = vivo.v.onerror = null; vivo.v.pause(); vivo.v.removeAttribute('src'); vivo.v.load(); vivo = null; }
     if (!va) return null;
     if (!vivo) {
-      const v = h('video.lleno', { playsInline: true }), yo = vivo = { v, clave }; v.loop = e.fin === 'loop';
+      const pronto = listoV && listoV.clave === clave, v = pronto ? listoV.v : h('video.lleno', { playsInline: true }), yo = vivo = { v, clave }; listoV = null; v.muted = false; v.loop = e.fin === 'loop';
       v.ontimeupdate = () => { tiempo = { a: v.currentTime, d: v.duration || 0 }; }; v.onended = () => { if (!motor.tapa) alTerminar(); }; v.onerror = () => avisar('Este video no se puede reproducir en esta compu', 1);
-      db.url(e.media).then(async u => { if (vivo !== yo) return; if (salidaId && v.setSinkId) await v.setSinkId(salidaId).catch(() => {}); v.src = u; if (!motor.tapa) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); }, () => avisar('Falta el archivo de este video', 1));
+      db.url(e.media).then(async u => { if (vivo !== yo) return; if (salidaId && v.setSinkId) await v.setSinkId(salidaId).catch(() => {}); if (!pronto) v.src = u; if (!motor.tapa) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); }, () => avisar('Falta el archivo de este video', 1));
     } else if (motor.tapa) vivo.v.pause(); else if (vivo.v.paused && vivo.v.src && !vivo.v.ended) vivo.v.play().catch(() => {});
     vivo.v.volume = NY.curva(show.vol.video) * NY.curva(e.vol == null ? 100 : e.vol);
     return vivo.v;
@@ -122,16 +122,23 @@ NY.iniciarCabina = async function () {
     emitir(); monitores(); lista(); voto(); marcar(); relojes(); espejo(); chips();
   }
   // Sin proyector, "Al aire" hace el mismo pase que se ve en la sala. Con el proyector abierto cambia al toque: ahi lo que importa es la respuesta
-  const pase = NY.pasador(); let aireClave = null, pasando = '';
+  const pase = NY.pasador(); let aireClave = null, pasando = '', listoV = null;      // listoV: el video que entra, ya con su primer cuadro
   function monitores() {
     const e = motor.escena(), clave = estado().e.clave, caja = $('aire'), viejo = caja.querySelector('.pan');
     if (pasando === clave && !motor.tapa) { siguiente(); return; }
-    if (huboPant || !movio || motor.tapa || !viejo || clave === aireClave || caja.dataset.tapa) { pasando = ''; pase.soltar(); aireClave = clave; caja.dataset.tapa = motor.tapa || ''; monitorear(); caja.append(pase.caja); return; }
-    pasando = clave; siguiente(); const nuevo = NY.dibujar(e, { mini: true, minis }); if (pase.caja.parentNode !== caja) caja.append(pase.caja);
-    Promise.race([Promise.all([...nuevo.querySelectorAll('img')].map(i => i.lista || i.decode().catch(() => {}))), new Promise(ok => setTimeout(ok, 800))]).then(() => {
-      if (pasando !== clave) return;
-      return pase.pasar(viejo, nuevo, e, () => { pasando = ''; aireClave = clave; monitorear(); caja.append(pase.caja); return new Promise(ok => setTimeout(ok, 60)); }, () => {});
+    if (huboPant || !movio || motor.tapa || !viejo || clave === aireClave || caja.dataset.tapa) { pasando = ''; pase.soltar(clave !== aireClave); aireClave = clave; caja.dataset.tapa = motor.tapa || ''; monitorear(); if (!motor.tapa) encima(); return; }
+    pasando = clave; siguiente(); if (pase.caja.parentNode !== caja) caja.append(pase.caja);
+    primerCuadro(e).then(nuevo => {
+      if (pasando !== clave) return; listoV = nuevo.video ? { clave, v: nuevo.video } : null;
+      return pase.pasar(viejo, nuevo, e, () => { pasando = ''; aireClave = clave; monitorear(); encima(); const l = [...caja.querySelectorAll('.pan img')].map(i => i.lista).filter(Boolean), t = ms => new Promise(ok => setTimeout(ok, ms)); return Promise.all([t(90), Promise.race([Promise.all(l), t(900)])]); }, () => {}, false, true);
     });
+  }
+  function encima() { if (papel) pase.caja.append(papel); $('aire').append(pase.caja); }
+  async function primerCuadro(e) {
+    const p = NY.dibujar(e, e.k === 'video' ? {} : { mini: true, minis }), v = p.video, tope = ms => new Promise(ok => setTimeout(ok, ms));
+    if (v) try { v.muted = true; v.src = await db.url(e.media); await Promise.race([new Promise(ok => { v.onloadeddata = ok; }), tope(1500)]); await Promise.race([new Promise(ok => { v.onseeked = ok; v.currentTime = .001; }), tope(400)]); } catch (x) {}
+    else await Promise.race([Promise.all([...p.querySelectorAll('img')].map(i => i.lista || i.decode().catch(() => {}))), tope(800)]);
+    return p;
   }
   function monitorear() {
     const op = { mini: true, minis };
@@ -142,7 +149,6 @@ NY.iniciarCabina = async function () {
       $('aire').replaceChildren(NY.dibujar(aire, op)); const e = motor.escena();
       if (!movio && !huboPant && !tapado && motor.item && e.k === 'video' && e.media) $('aire').append(h('button.repro', { title: 'Reproducir acá', onclick: () => { movio = true; entro = Date.now(); festejar(); monitores(); } }, '▶'));      // recien recargada la pagina
     }
-    if (papel) $('aire').append(papel);
     siguiente();
   }
   function siguiente() {

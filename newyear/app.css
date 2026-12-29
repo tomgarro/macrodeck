@@ -96,4 +96,4 @@ dialog{background:var(--panel);color:var(--tx);border:0;border-radius:16px;paddi
 .linea{margin-top:1.7cqw;height:.32cqw;width:100%;background:#bc8e27;transform-origin:0 50%}.ve .linea{animation:crece 1.6s .5s cubic-bezier(.3,0,.1,1) both}@keyframes crece{from{transform:scaleX(.18)}}
 /* Pase entre escenas: ver NY.pasador */
 .pan.ya{transition:none}.velos{position:absolute;inset:0;container-type:size;display:grid;place-items:center;pointer-events:none;overflow:hidden}
-.velo{grid-area:1/1;width:min(100cqw,177.778cqh);aspect-ratio:16/9;background:#fdfefc;opacity:0;transition:opacity .32s ease-in-out;will-change:opacity}.velo.ya{transition:none}.velo.glitch{opacity:1;background:none}
+.velo{grid-area:1/1;width:min(100cqw,177.778cqh);aspect-ratio:16/9;background:#fdfefc;opacity:0;transition:opacity .42s ease-in-out;will-change:opacity;z-index:3}.velo.baja{transition-duration:.52s}.velo.copia{background:none}.velo.fijo{z-index:1}.velos .confeti{z-index:2}.disuelve,.velo.disuelve,.pan.ya.disuelve{transition:opacity 1.1s linear}.velo.ya{transition:none}.velo.glitch{opacity:1;background:none}
