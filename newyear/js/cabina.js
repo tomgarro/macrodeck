@@ -43,6 +43,7 @@ NY.iniciarCabina = async function () {
     vivo.v.volume = NY.curva(show.vol.video) * NY.curva(e.vol == null ? 100 : e.vol);
     return vivo.v;
   }
+  function festejar() { const g = !!motor.escena().gana; papel = g && !huboPant ? NY.confeti(640, c => c === papel) : null; return g; }
   canal.onmessage = ({ data: m }) => {
     if (m.de !== 'pantalla') return;
     if (m.t === 'hola') { emitir(); setTimeout(chips, 50); }
@@ -60,7 +61,7 @@ NY.iniciarCabina = async function () {
     const it = motor.item, f = motor.fase;
     const falla = () => avisar('Un sonido de este momento no carga', 1);
     if (f === 'redoble') { audio.pararMusica(.3); audio.redoblar('*redoble').catch(falla); if (+it.seg > 0) { autoFin = Date.now() + it.seg * 1000; autoT = setTimeout(() => motor.fase === 'redoble' && hacer('go', true), it.seg * 1000); } return; }
-    const gana = !!motor.escena().gana; papel = gana && !huboPant ? NY.confeti(640, c => c === papel) : null;      // sin proyector, el confeti se ve en "Al aire"
+    const gana = festejar();      // sin proyector, el confeti se ve en "Al aire"
     if (gana) { if (it.musica) audio.tocar(it.musica, true).catch(falla); else audio.pararMusica(.3); return; }      // un ganador entra sin sonido propio: los efectos los toca quien maneja la cabina
     if (f === 'voto') return;
     if (it && it.musica && it.tipo !== 'premio') audio.tocar(it.musica, it.tipo !== 'musica' || it.bucle !== false).catch(falla); else audio.pararMusica();
@@ -127,7 +128,7 @@ NY.iniciarCabina = async function () {
     if (v) { let p = $('aire').querySelector('.vivo'); if (!p || !p.contains(v)) { p = NY.dibujar(motor.escena(), op); p.classList.add('vivo'); p.replaceChildren(v); $('aire').replaceChildren(p); if (v.src && !tapado) v.play().catch(() => {}); } [...$('aire').children].slice(1).forEach(x => x.remove()); if (tapado) $('aire').append(NY.dibujar(aire, op)); }      // el video no se saca de la pagina mientras corre: se frenaria
     else {
       $('aire').replaceChildren(NY.dibujar(aire, op)); const e = motor.escena();
-      if (!movio && !huboPant && !tapado && motor.item && e.k === 'video' && e.media) $('aire').append(h('button.repro', { title: 'Reproducir acá', onclick: () => { movio = true; entro = Date.now(); monitores(); } }, '▶'));      // recien recargada la pagina
+      if (!movio && !huboPant && !tapado && motor.item && e.k === 'video' && e.media) $('aire').append(h('button.repro', { title: 'Reproducir acá', onclick: () => { movio = true; entro = Date.now(); festejar(); monitores(); } }, '▶'));      // recien recargada la pagina
     }
     if (papel) $('aire').append(papel);
     $('sigue').replaceChildren(s ? NY.dibujar(motor.escena(s.it, s.fase, false), op) : NY.dibujar(motor.escena(null, ''), op));
