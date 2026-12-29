@@ -36,6 +36,8 @@ Teclas de fábrica: A1 filmina pasada, B1 siguiente, C1 fundido a negro y vuelta
 
 Tecla musical (`accion: 'musical'`): `modo` (una_vez, loop, intro_loop, mantener, azar, secuencia), `sonidos`, `vol` (0-150), `entrada` y `salida` en segundos, `retoque`, `grupo` y `alSoltar`. Los archivos de más de 6 MB suenan en directo, salvo en intro_loop.
 
+Sin la ventana del proyector, los videos se reproducen con sonido en "Al aire", para mirar o ensayar. Si esa ventana se abrió alguna vez desde que se cargó la página, la cabina ya no los reproduce.
+
 Reglas:
 - **Versión** en `index.html` (meta) y `app.json`, iguales. Se actualiza sola, salvo con el proyector abierto, el Macrodeck conectado o editando.
 - **Nada del show real sin cifrar en el repo**: se publica en una web abierta. Lo único que va es `avance/`, cifrado. La clave no se escribe nunca en el repo ni en los commits.

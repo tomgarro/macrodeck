@@ -13,7 +13,7 @@ window.NY = window.NY || {};
       if (tipo === 'audio') { const b = await NY.audio.iniciar().decodeAudioData(await blob.arrayBuffer()); return { dur: b.duration, mini: '' }; }
       const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = u; await espera(v, 'loadeddata');
       if (!v.videoWidth) throw new Error('se escucha pero no se ve');
-      const dur = isFinite(v.duration) ? v.duration : 0; if (dur > .5) { v.currentTime = Math.min(1.2, dur / 3); await espera(v, 'seeked'); }
+      const dur = isFinite(v.duration) ? v.duration : 0; if (dur > .5) { v.currentTime = dur * .3; await espera(v, 'seeked'); }
       const r = { dur, mini: chico(v, v.videoWidth, v.videoHeight) }; v.removeAttribute('src'); v.load(); return r;
     } finally { URL.revokeObjectURL(u); }
   }
