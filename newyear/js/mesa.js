@@ -13,7 +13,8 @@ window.NY = window.NY || {};
       this.t.onConectado = () => { this.ult = {}; this.t.send(P.enc.hola()); this.mapa(this.teclas); this.t.send(P.enc.tracker(false)); on.lista(); };
       this.t.onFrame = f => { const m = P.dec(f); if (!m) return;
         if (m.t === 'tecla' && m.i < 10) on.tecla(m.i, m.abajo);
-        else if (m.t === 'perilla') on.perilla(Math.round(m.v / 2.55));
+        else if (m.t === 'perilla') on.perilla(m.v);
+        else if (m.t === 'volCelu') on.perilla(Math.round(m.v * 2.55));
         else if (m.t === 'escena') on.atajo(m.i);
         else if (m.t === 'reenviar') { this.ult = {}; this.mapa(this.teclas); on.lista(); }
         else if (m.t === 'macBat') { this.bat = m.pct; on.estado(this.t.estado); }

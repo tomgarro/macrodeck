@@ -17,7 +17,8 @@ NY.iniciarCabina = async function () {
   // ---------------- Salida al proyector
   const proxVideo = () => { const s = motor.siguiente(); return s && s.fase === 'unico' && s.it.media || ''; };
   let otra = 0;
-  const estado = () => ({ de: 'cabina', t: 'estado', e: Object.assign(motor.escena(), otra ? { clave: motor.escena().clave + '#' + otra } : {}), tapa: motor.tapa, logo: motor.escena(null, ''), vol: show.vol.video, salida: salidaId, pre: proxVideo() });
+  const volVideo = () => show.vol.video * show.vol.maestro / 100;           // la perilla es el volumen general: videos, musica y aplausos
+  const estado = () => ({ de: 'cabina', t: 'estado', e: Object.assign(motor.escena(), otra ? { clave: motor.escena().clave + '#' + otra } : {}), tapa: motor.tapa, logo: motor.escena(null, ''), vol: volVideo(), salida: salidaId, pre: proxVideo() });
   const emitir = () => canal.postMessage(estado());
   function abrirPantalla() {
     audio.despertar();
@@ -40,7 +41,7 @@ NY.iniciarCabina = async function () {
       v.ontimeupdate = () => { tiempo = { a: v.currentTime, d: v.duration || 0 }; }; v.onended = () => { if (!motor.tapa) alTerminar(); }; v.onerror = () => avisar('Este video no se puede reproducir en esta compu', 1);
       db.url(e.media).then(async u => { if (vivo !== yo) return; if (salidaId && v.setSinkId) await v.setSinkId(salidaId).catch(() => {}); if (!pronto) v.src = u; if (!motor.tapa) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); }, () => avisar('Falta el archivo de este video', 1));
     } else if (motor.tapa) vivo.v.pause(); else if (vivo.v.paused && vivo.v.src && !vivo.v.ended) vivo.v.play().catch(() => {});
-    vivo.v.volume = NY.curva(show.vol.video) * NY.curva(e.vol == null ? 100 : e.vol);
+    vivo.v.volume = NY.curva(volVideo()) * NY.curva(e.vol == null ? 100 : e.vol);
     return vivo.v;
   }
   function festejar() { const g = !!motor.escena().gana; papel = g && !huboPant ? NY.confeti(640, c => c === papel) : null; return g; }
@@ -84,6 +85,9 @@ NY.iniciarCabina = async function () {
   function tecla(i, abajo) {
     if (abajo === !!apretadas[i]) return; apretadas[i] = abajo;
     const k = show.teclas[i]; audio.despertar(); marcar();
+    // Las de sonido actuan al SOLTAR: apretada, la perilla es el volumen de esa tecla, y si se giro, soltar no prende ni apaga. 'Mantener' suena mientras se aprieta
+    if (k.accion === 'musical' && k.modo !== 'mantener') { if (abajo) { agarrar(i); return; } const g = perI === i && perGiro; soltarPer(i); if (g) return; abajo = true; }
+    else if (k.accion === 'musical') { if (abajo) agarrar(i); else soltarPer(i); }
     if (k.accion === 'musical') { audio.teclaMusical(i, k, abajo, show.teclas).then(solto => { if (solto && k.alSoltar) sonar(k.alSoltar); marcar(); espejo(); }, x => avisar(x.message === 'vacia' ? 'Esa tecla no tiene sonido: elegilo en Editar' : 'Ese sonido no carga', 1)); }
     if (!abajo) return;
     if (cualVoto(i) != null) { if (votado(i)) { motor.votar(cualVoto(i), 1); pintar(); } else avisar(motor.fase === 'voto' ? 'La pantalla está en negro: volvé antes de votar' : 'Esa tecla suma votos solo en la votación'); return; }
@@ -93,7 +97,7 @@ NY.iniciarCabina = async function () {
     else if (k.accion !== 'nada') hacer(k.accion);
   }
   const sonar = id => id ? audio.sonar(id).catch(() => avisar('Ese sonido no carga', 1)) : avisar('Esa tecla no tiene sonido');
-  const soltarTodo = () => { apretadas = {}; audio.soltar(); show.teclas.forEach((k, i) => { if (k.accion === 'musical' && k.modo === 'mantener') audio.apagarTecla(i, .1); }); if (motor.fase === 'redoble' && !motor.tapa) audio.redoblar('*redoble').catch(() => {}); marcar(); };   // se corto el Bluetooth o la ventana perdio el foco: nada queda colgado
+  const soltarTodo = () => { apretadas = {}; soltarPer(perI); audio.soltar(); show.teclas.forEach((k, i) => { if (k.accion === 'musical' && k.modo === 'mantener') audio.apagarTecla(i, .1); }); if (motor.fase === 'redoble' && !motor.tapa) audio.redoblar('*redoble').catch(() => {}); marcar(); };   // se corto el Bluetooth o la ventana perdio el foco: nada queda colgado
   const PC = { ' ': 0, Enter: 0, ArrowRight: 0, PageDown: 0, ArrowLeft: 1, PageUp: 1, '.': 2, b: 2, l: 3, q: 0, w: 1, e: 2, r: 3, t: 4, a: 5, s: 6, d: 7, f: 8, g: 9 };
   function teclaPc(key, abajo, rep) { if (rep) return; const i = PC[key.length === 1 ? key.toLowerCase() : key]; if (key === 'Escape') { if (abajo) hacer('cortar'); return true; } if (i == null) return false; const fijas = { 0: 'go', 1: 'volver', 2: 'negro', 3: 'logo' }; if (key.length > 1 || ' .bl'.includes(key.toLowerCase())) { if (abajo) hacer(fijas[i]); } else tecla(i, abajo); return true; }
   const escribiendo = t => t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== 'range');
@@ -102,9 +106,23 @@ NY.iniciarCabina = async function () {
   addEventListener('blur', soltarTodo);
 
   // ---------------- Macrodeck
+  // La perilla (0 a 255): sin tecla apretada es el volumen general; con una tecla de sonido apretada, el de esa tecla (0 a 150).
+  // Al cambiar de una a otra no salta ni hay que buscar el punto: parte del valor que habia y reparte el recorrido que queda hasta cada tope.
+  let maeT = 0, perV = -1, perI = -1, perGiro = false, ancla = null, anclaM = null;
+  const reparte = (a, v, max) => v <= a.v ? (a.v ? a.x * v / a.v : 0) : a.x + (max - a.x) * (v - a.v) / (255 - a.v);
+  function agarrar(i) { perI = i; perGiro = false; ancla = perV < 0 ? null : { v: perV, x: show.teclas[i].vol }; }
+  function soltarPer(i) { if (perI !== i || i < 0) return; if (perGiro) { anclaM = { v: perV, x: show.vol.maestro }; guardar(); if (editando) editor(); } perI = -1; perGiro = false; marcar(); espejo(); }
+  function perilla(v) {
+    perV = v; if (perI < 0 && (v === 0 || v === 255)) anclaM = null;           // en un tope la perilla y el general vuelven a coincidir
+    if (perI < 0) return maestro(Math.round(anclaM ? reparte(anclaM, v, 100) : v / 2.55));
+    const k = show.teclas[perI]; if (!ancla) ancla = { v, x: k.vol };
+    if (!perGiro && Math.abs(v - ancla.v) < 6) return;                     // un temblor no cuenta como giro
+    perGiro = true; k.vol = Math.round(reparte(ancla, v, 150)); audio.volTecla(perI, k.vol); marcar(); espejo();
+  }
+  function maestro(v) { show.vol.maestro = v; $('v-maestro').value = v; audio.ponerVol(show.vol); guardar(); espejo(); if (!maeT) maeT = setTimeout(() => { maeT = 0; emitir(); enVivo(); }, 40); }
   const mesa = new NY.Mesa({
     corte: soltarTodo, lista: () => pintar(), tecla, estado: (e, d) => { chips(); if (e === 'desconectado' && d) avisar('Macrodeck: ' + d, 1); if (e === 'conectado') avisar('Macrodeck conectado'); },
-    perilla: v => { show.vol.efectos = v; $('v-efectos').value = v; audio.ponerVol(show.vol); guardar(); espejo(); },
+    perilla,
     atajo: n => { const b = atajos()[n]; if (b) irA(b.i); }, tracker: () => avisar('Hay un Initiative Tracker prendido: apagalo, se queda con las teclas C2, D2 y E2', 1),
   });
   mesa.teclas = show.teclas;
@@ -113,7 +131,7 @@ NY.iniciarCabina = async function () {
     const it = motor.item, s = motor.siguiente(), v = motor.fase === 'voto' && !motor.tapa, n = it ? nom(it) : motor.fin ? 'FIN' : 'NEW YEAR', at = atajos(), sig = s ? (s.it === it ? NY.FASES[s.fase] : nom(s.it)) : 'Fin';
     const leds = show.teclas.map((k, i) => cualVoto(i) != null ? (votado(i) ? 2 : 0) : k.accion === 'musical' ? (audio.suenaTecla(i) ? 1 : 0) : k.accion === 'go' ? (motor.fin ? 0 : 2) : k.accion === motor.tapa ? 1 : apretadas[i] ? 1 : 0);
     let a = 0; at.forEach((x, k) => { if (x.i <= motor.i) a = k; });
-    mesa.mostrar({ leds, oled: [n, motor.tapa ? '* ' + motor.tapa : v ? 'VOTAR' : NY.FASES[motor.fase] || 'al aire', 'SIGUE:', sig], titulo: v ? motor.votos.cands.map((c, i) => NY.LETRAS[i] + ':' + c.v).join('  ') : 'Sigue: ' + (s ? nom(s.it) : 'fin'), atajos: at.map(x => x.it.titulo), atajo: a, bat: bat.n, cargando: bat.c, vol: Math.round(show.vol.efectos) });
+    mesa.mostrar({ leds, oled: [n, perGiro && perI >= 0 ? 'VOL ' + show.teclas[perI].vol + '%' : motor.tapa ? '* ' + motor.tapa : v ? 'VOTAR' : NY.FASES[motor.fase] || 'al aire', 'SIGUE:', sig], titulo: v ? motor.votos.cands.map((c, i) => NY.LETRAS[i] + ':' + c.v).join('  ') : 'Sigue: ' + (s ? nom(s.it) : 'fin'), atajos: at.map(x => x.it.titulo), atajo: a, bat: bat.n, cargando: bat.c, vol: Math.round(show.vol.maestro) });
   }
 
   // ---------------- Dibujo
@@ -201,7 +219,7 @@ NY.iniciarCabina = async function () {
   }
   function marcar() {
     const v = motor.fase === 'voto' && !motor.tapa;
-    $('teclas').querySelectorAll('.tk').forEach((b, i) => { b.classList.toggle('on', !!apretadas[i] || show.teclas[i].accion === motor.tapa || audio.suenaTecla(i)); b.classList.toggle('sel', editando && selTecla === i); const c = v && votado(i); b.classList.toggle('vota', !!c); b.querySelector('span').textContent = c ? NY.LETRAS[cualVoto(i)] + ' · ' + c.n : show.teclas[i].nombre; });
+    $('teclas').querySelectorAll('.tk').forEach((b, i) => { b.classList.toggle('on', !!apretadas[i] || show.teclas[i].accion === motor.tapa || audio.suenaTecla(i)); b.classList.toggle('espera', audio.esperaTecla(i)); const donde = audio.quedoEn(i); b.querySelector('small').textContent = 'ABCDE'[i % 5] + (i < 5 ? 1 : 2) + (donde && show.teclas[i].retoma === 'si' ? ' · sigue en ' + mmss(donde) : ''); b.classList.toggle('sel', editando && selTecla === i); const c = v && votado(i); b.classList.toggle('vota', !!c); b.querySelector('span').textContent = perGiro && perI === i ? 'Volumen ' + show.teclas[i].vol + ' %' : c ? NY.LETRAS[cualVoto(i)] + ' · ' + c.n : show.teclas[i].nombre; });
   }
   function teclado() {
     $('teclas').replaceChildren(...show.teclas.map((k, i) => { const b = h('button.tk', { onpointerdown: e => { if (editando) return; b.setPointerCapture(e.pointerId); tecla(i, true); }, onpointerup: () => !editando && tecla(i, false), onpointercancel: () => !editando && tecla(i, false), onclick: () => { if (editando) { selTecla = i; sel = null; lista(); editor(); marcar(); } } }, h('small', 'ABCDE'[i % 5] + (i < 5 ? 1 : 2)), NY.icono(k.icono), h('span', k.nombre)); return b; })); marcar();
@@ -277,9 +295,10 @@ NY.iniciarCabina = async function () {
         const uno = n => { const p = { s: k.sonidos[n] || '' }; return elegir(p, 's', ['audio'], n < k.sonidos.length ? 'Sacar' : varios && k.sonidos.length ? 'Agregar otro…' : 'Elegí un sonido', () => { if (p.s) k.sonidos[n] = p.s; else k.sonidos.splice(n, 1); mesa.mapa(show.teclas); }); };
         q.push(campo('Cómo suena', sel1(k, 'modo', NY.MODOS, () => { audio.apagarTecla(nt, .1); c(); editor(); })));
         if (varios) { for (let n = 0; n <= k.sonidos.length; n++) q.push(campo(n === k.sonidos.length ? 'Sumar un sonido' : m === 'intro_loop' ? (n === k.sonidos.length - 1 ? 'Loop (el último se repite)' : 'Intro ' + (n + 1)) : 'Sonido ' + (n + 1), uno(n))); } else q.push(campo('Sonido', uno(0)));
-        q.push(campo('Volumen de esta tecla', h('input', { type: 'range', min: 0, max: 150, value: k.vol, oninput: e => { k.vol = +e.target.value; audio.volTecla(nt, k.vol); guardar(); } })));
-        const sale = esLoop || m === 'mantener' ? 'salida' : 'cierre', cuenta = h('p.suave', { id: 'cuenta-fade' }), calc = () => contarFade(k, sale, cuenta);
+        q.push(campo('Volumen de esta tecla (al medio, igual que los videos)', h('input', { type: 'range', min: 0, max: 150, value: k.vol, oninput: e => { k.vol = +e.target.value; audio.volTecla(nt, k.vol); guardar(); } })));
+        const esMus = m === 'musica', sale = esLoop || esMus || m === 'mantener' ? 'salida' : 'cierre', cuenta = h('p.suave', { id: 'cuenta-fade' }), calc = () => contarFade(k, sale, cuenta);
         q.push(h('div.dos', campo('Fade in, en segundos', segs(k, 'entrada', 0, calc)), campo('Fade out, en segundos', segs(k, sale, 0, calc))), cuenta); calc();
+        if (esMus) q.push(campo('Si vuelve después de otra', sel1(k, 'retoma', { no: 'Arranca de cero', si: 'Sigue desde donde quedó' }, marcar)), campo('Cuando termina', sel1(k, 'repite', { no: 'Se apaga', si: 'Vuelve a empezar' })));
         if (sale === 'cierre') q.push(campo('Si la tocás mientras suena', sel1(k, 'retoque', NY.RETOQUES)));
         if (esLoop) q.push(campo('Al prenderlo, apagar otros loops', sel1(k, 'grupo', NY.GRUPOS)));
         if (m === 'mantener') q.push(campo('Al soltar', elegir(k, 'alSoltar', ['audio'], 'Nada')));
@@ -288,9 +307,9 @@ NY.iniciarCabina = async function () {
       const res = h('div.iconos'), busca = t => { t = t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); res.replaceChildren(...Object.values(NY.iconos).filter(x => (x[1] + ' ' + x[0] + ' ' + x[3]).toLowerCase().includes(t)).slice(0, 40).map(x => h('button', { title: x[1], 'aria-label': x[1], onclick: () => { k.icono = x[0]; c(); guardar(); } }, NY.icono(x[0])))); };
       q.push(campo('Ícono', h('input', { type: 'text', placeholder: 'Buscar: tambor, corona, fuego…', oninput: e => busca(e.target.value) })), res, h('p.suave', 'La pantalla de papel del Macrodeck tarda unos 15 segundos en redibujar: dejá las teclas listas antes del show.')); busca(k.icono || '');
     } else q.push(h('h2', 'Editar el show'), h('p.suave', 'Elegí un momento de la lista o una tecla para cambiarla. También podés arrastrar videos, fotos y sonidos a esta ventana.'));
-    q.push(h('hr'), h('h3', 'Filminas numeradas'), h('p.suave', 'Elegí todos los archivos juntos: 1.png, 2.mp4… El número dice en qué lugar van. Si ya había uno con ese número, lo reemplaza.'), h('div.fila', h('button.primario', { onclick: async () => filminas(await pedirArchivos('video/*,image/*', true)) }, 'Cargar filminas')), h('hr'), h('h3', 'Agregar'), h('div.fila', h('button.primario', { onclick: async () => insertar(aItems(await sumar(await pedirArchivos('video/*,image/*,audio/*', true)))) }, 'Videos y fotos'), Object.entries(NY.TIPOS).filter(([t]) => !['video', 'imagen', 'filmina'].includes(t)).map(([t, n]) => h('button', { onclick: () => insertar([NY.itemNuevo(t)]) }, n))),
+    q.push(h('hr'), h('h3', 'Filminas numeradas'), h('p.suave', 'Elegí todos los archivos juntos: 1.png, 2.mp4… El número dice en qué lugar van. Si ya había uno con ese número, lo reemplaza.'), h('div.fila', h('button.primario', { onclick: async () => filminas(await pedirArchivos('video/*,image/*', true)) }, 'Cargar filminas')), h('h3', 'Sonidos de las teclas'), h('p.suave', 'Elegí juntos los archivos A2, B2, C2, D2 y E2 (mp3, m4a o wav): cada uno va a su tecla, ya nivelado con los videos.'), h('div.fila', h('button.primario', { onclick: async () => sonidos(await pedirArchivos('audio/*', true)) }, 'Cargar sonidos')), h('hr'), h('h3', 'Agregar'), h('div.fila', h('button.primario', { onclick: async () => insertar(aItems(await sumar(await pedirArchivos('video/*,image/*,audio/*', true)))) }, 'Videos y fotos'), Object.entries(NY.TIPOS).filter(([t]) => !['video', 'imagen', 'filmina'].includes(t)).map(([t, n]) => h('button', { onclick: () => insertar([NY.itemNuevo(t)]) }, n))),
       det('Archivos', () => { const ms = Object.values(media); return ms.length ? ms.map(m => h('div.arch', h('span', m.nombre), h('small', m.tipo + (m.dur ? ' · ' + mmss(m.dur) : '') + ' · ' + (m.tam / 1048576).toFixed(1) + ' MB'), h('button', { onclick: () => preguntar(`¿Sacar "${m.nombre}" de la app? El original no se toca.`, 'Sacar', async () => { await db.borrar(m.id); delete media[m.id]; delete minis[m.id]; audio.olvidar(m.id); cambio(); editor(); }) }, 'Sacar'))) : h('p.suave', 'Sin archivos propios todavía.'); }),
-      det('Show', () => [campo('Nombre del show', texto(show, 'nombre', '', 60)), campo('Filmina base (vuelve después de cada premio)', elegir(show, 'logo', ['imagen'], 'La de la app')), h('div.fila', h('button.primario', { onclick: exportar }, 'Guardar en una carpeta'), h('button', { onclick: () => cargar(true) }, 'Cargar carpeta'), h('button', { onclick: () => cargar(false) }, 'Cargar show.json')), h('p.suave', 'La carpeta lleva el show, los archivos y la app: sirve de respaldo en un pendrive.'), h('div.fila', h('button', { onclick: () => preguntar('¿Cambiar el show actual por el de prueba? Tus archivos quedan.', 'Cargar', prueba) }, 'Show de prueba'), h('button', { onclick: () => preguntar('¿Volver las 10 teclas a como venían?', 'Volver', () => { show.teclas = NY.teclasFabrica(); teclado(); mesa.mapa(show.teclas); cambio(); editor(); }) }, 'Teclas de fábrica'))]),
+      det('Show', () => [campo('Nombre del show', texto(show, 'nombre', '', 60)), campo('Filmina base (vuelve después de cada premio)', elegir(show, 'logo', ['imagen'], 'La de la app')), h('div.fila', h('button.primario', { onclick: exportar }, 'Guardar en una carpeta'), h('button', { onclick: () => cargar(true) }, 'Cargar carpeta'), h('button', { onclick: () => cargar(false) }, 'Cargar show.json')), h('p.suave', 'La carpeta lleva el show, los archivos y la app: sirve de respaldo en un pendrive.'), h('div.fila', h('button', { onclick: () => preguntar('¿Cambiar el show actual por el de prueba? Tus archivos quedan.', 'Cargar', prueba) }, 'Show de prueba'), h('button', { onclick: () => preguntar('¿Volver las 10 teclas a como venían?', 'Volver', () => { show.teclas = NY.teclasFabrica(); const real = Object.values(media).find(m => m.tipo === 'audio' && /^aplausos 1/i.test(m.nombre)); if (real) show.teclas[9].sonidos = [real.id]; teclado(); mesa.mapa(show.teclas); cambio(); editor(); }) }, 'Teclas de fábrica'))]),
       h('p.ver', 'New Year ' + version));
     p.replaceChildren(...q.flat().filter(Boolean));
   }
@@ -303,6 +322,7 @@ NY.iniciarCabina = async function () {
   async function contarFade(k, sale, p) {
     const a = k.entrada, b = k[sale], id = k.sonidos[0], sube = a ? 'Sube en ' + enSeg(a) : 'Entra de golpe';
     if (k.modo === 'mantener') return p.textContent = sube + ' al apretar y ' + (b ? 'baja en ' + enSeg(b) : 'se corta') + ' al soltar.';
+    if (k.modo === 'musica') return p.textContent = sube + ' y ' + (b ? 'baja en ' + enSeg(b) : 'se corta') + '. Si tocás otra música, primero baja esta entera y después entra la otra.';
     if (sale === 'salida') return p.textContent = sube + ' al prenderlo y ' + (b ? 'baja en ' + enSeg(b) : 'se corta') + ' al apagarlo.';
     if (k.modo !== 'una_vez') return p.textContent = 'En cada sonido: ' + sube.toLowerCase() + ' y ' + (b ? 'baja en los últimos ' + enSeg(b) : 'termina sin fade') + '.';
     if (!id) return p.textContent = ''; let d; try { d = await audio.duracion(id, media[id]); } catch (e) { return p.textContent = ''; }
@@ -312,6 +332,12 @@ NY.iniciarCabina = async function () {
   const version = document.querySelector('meta[name="app-version"]').content;
   async function exportar() { if (!window.showDirectoryPicker) return avisar('Para guardar en carpeta hace falta Chrome', 1); try { const n = await NY.exportar(show, media, avisar); avisar('Listo: show guardado con ' + n + ' archivos'); } catch (e) { if (e.name !== 'AbortError') avisar('No se pudo guardar: ' + e.message, 1); } }
   const resumen = f => (f.cargadas.length > 1 ? f.cargadas.length + ' filminas cargadas' : 'Filmina ' + f.cargadas[0] + ' cargada') + (f.faltan.length ? '. No están: ' + f.faltan.join(', ') : '. Están todas');
+  async function sonidos(files) {
+    if (!files.length) return; const r = await NY.sonidosTecla(files, show, avisar);
+    if (!r.cargados.length) return avisar(r.errores.length ? r.errores.join(' · ') : 'Ningún archivo se llama A2, B2, C2, D2 o E2', 1);
+    media = {}; minis = {}; for (const m of await db.todas()) { const { blob, ...x } = m; media[m.id] = x; if (m.mini) minis[m.id] = m.mini; }
+    precargar(); teclado(); mesa.mapa(show.teclas); cambio(); editor(); avisar('Sonidos cargados y nivelados: ' + r.cargados.join(', ') + (r.errores.length ? '. Ojo: ' + r.errores.join(' · ') : ''), r.errores.length);
+  }
   async function filminas(files) {
     if (!files.length) return; const id = motor.item && motor.item.id, r = await NY.filminas(files, show, avisar);
     if (!r.cargadas.length) return avisar(r.errores.length ? r.errores.join(' · ') : 'Ningún archivo empieza con un número, como 1.png o 2.mp4', 1);
@@ -320,7 +346,7 @@ NY.iniciarCabina = async function () {
   }
   async function cargar(carpeta) { const f = await pedirArchivos(carpeta ? '' : '.json', false, carpeta); if (f.length) await cargarShow(f); }
   async function cargarShow(files) { try { const r = await NY.importar(files, avisar); await poner(r.show); avisar(r.faltan.length ? 'Cargado, pero falta: ' + r.faltan.join(', ') : 'Show cargado' + (r.filminas && r.filminas.cargadas.length ? ': ' + resumen(r.filminas) : ''), r.faltan.length); } catch (e) { avisar('No se pudo cargar: ' + e.message, 1); } }
-  async function poner(s) { media = {}; minis = {}; for (const m of await db.todas()) { const { blob, ...r } = m; media[m.id] = r; if (m.mini) minis[m.id] = m.mini; } show = s; motor = new NY.Motor(show); sel = null; selTecla = -1; audio.cortar(); audio.ponerVol(show.vol); vols(); teclado(); mesa.mapa(show.teclas); await db.guardar('show', JSON.parse(JSON.stringify(show))); precargar(); pintar(); editor(); }
+  async function poner(s) { media = {}; minis = {}; for (const m of await db.todas()) { const { blob, ...r } = m; media[m.id] = r; if (m.mini) minis[m.id] = m.mini; } show = s; motor = new NY.Motor(show); sel = null; selTecla = -1; audio.cortar(); audio.olvidarMusicas(); audio.ponerVol(show.vol); vols(); teclado(); mesa.mapa(show.teclas); await db.guardar('show', JSON.parse(JSON.stringify(show))); precargar(); pintar(); editor(); }
   // En la web, con el link de avance: al abrir, y cada vez que se vuelve a la pestana, trae lo nuevo. Si aca se toco algo, pregunta antes de pisarlo
   let bajando = false, visto = '';
   const leer = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }, rotular = () => { const a = leer('ny_avance_v'); $('avance').textContent = a && NY.avance.clave ? 'Actualizado ' + a.split('|')[1] : ''; };
@@ -344,9 +370,9 @@ NY.iniciarCabina = async function () {
   }
   document.addEventListener('visibilitychange', () => document.visibilityState === 'visible' && avance());
   async function prueba() { let v = Object.values(media).find(m => m.id === 'prueba'); if (!v) { const b = NY.dataBlob(NY.VIDEO_PRUEBA); v = await NY.meter(new File([b], 'Video de prueba.webm', { type: 'video/webm' }), 'prueba'); } await poner(NY.showPrueba('prueba')); avisar('Show de prueba listo: apretá GO'); }
-  const precargar = () => audio.cargarTeclas(show.teclas.flatMap(k => k.sonidos || []).filter(x => x[0] === '*' || media[x])) && audio.cargar([...Object.keys(INT), ...show.teclas.flatMap(k => [k.sonido, k.alSoltar]), ...show.items.flatMap(i => [i.musica, i.comodin])].filter(x => x && (x[0] === '*' || media[x])));
+  const precargar = () => audio.preparar(show.teclas.flatMap(k => k.modo === 'musica' && k.sonidos || []).filter(x => x[0] === '*' || media[x])) && audio.cargarTeclas(show.teclas.flatMap(k => k.modo !== 'musica' && k.sonidos || []).filter(x => x[0] === '*' || media[x])) && audio.cargar([...Object.keys(INT), ...show.teclas.flatMap(k => [k.sonido, k.alSoltar]), ...show.items.flatMap(i => [i.musica, i.comodin])].filter(x => x && (x[0] === '*' || media[x])));
   addEventListener('dragover', e => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); });
-  addEventListener('drop', async e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const f = [...e.dataTransfer.files]; if (!editando) return avisar('Para agregar archivos, abrí "Editar"'); if (f.length === 1 && /\.json$/i.test(f[0].name)) return preguntar('¿Cambiar el show actual por este?', 'Cargar', () => cargarShow(f)); if (f.every(x => NY.numeroDe(x) >= 0)) return filminas(f); insertar(aItems(await sumar(f))); });
+  addEventListener('drop', async e => { if (!e.dataTransfer.files.length) return; e.preventDefault(); const f = [...e.dataTransfer.files]; if (!editando) return avisar('Para agregar archivos, abrí "Editar"'); if (f.length === 1 && /\.json$/i.test(f[0].name)) return preguntar('¿Cambiar el show actual por este?', 'Cargar', () => cargarShow(f)); if (f.every(x => NY.numeroDe(x) >= 0)) return filminas(f); if (f.every(x => NY.teclaDe(x) >= 0)) return sonidos(f); insertar(aItems(await sumar(f))); });
 
   // ---------------- Chequeo previo: prueba las cosas de verdad, no pregunta
   async function chequeo() {
@@ -367,21 +393,21 @@ NY.iniciarCabina = async function () {
 
   // ---------------- Armado de la ventana
   const chip = (id, f) => h('button.chip', { id, onclick: f }, h('i'), h('span'));
-  const rango = (k, t) => h('label.vol', h('span', t), h('input', { id: 'v-' + k, type: 'range', min: 0, max: 100, value: show.vol[k], oninput: e => { show.vol[k] = +e.target.value; audio.ponerVol(show.vol); if (k === 'video') { emitir(); enVivo(); } guardar(); espejo(); } }));
-  const vols = () => ['efectos', 'musica', 'video'].forEach(k => { $('v-' + k).value = show.vol[k]; });
+  const rango = (k, t) => h('label.vol', h('span', t), h('input', { id: 'v-' + k, type: 'range', min: 0, max: 100, value: show.vol[k], oninput: e => { show.vol[k] = +e.target.value; if (k === 'maestro' && perV >= 0) anclaM = { v: perV, x: show.vol.maestro }; audio.ponerVol(show.vol); if (k === 'video' || k === 'maestro') { emitir(); enVivo(); } guardar(); espejo(); } }));
+  const vols = () => ['maestro', 'efectos', 'musica', 'video'].forEach(k => { $('v-' + k).value = show.vol[k]; });
   async function elegirSalida() {
     let ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput');
     if (!ds.some(d => d.label)) { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach(t => t.stop()); ds = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audiooutput'); } catch (e) { return avisar('Sin ese permiso no puedo ver los parlantes: elegilo en el sonido de la compu', 1); } }
     const d = h('dialog', h('h2', '¿Por dónde sale el sonido?'), h('p.suave', 'Si el parlante figura dos veces, no elijas "manos libres": suena a teléfono.'), h('div.col', [{ deviceId: '', label: 'La que use la compu' }, ...ds.filter(x => !['default', 'communications'].includes(x.deviceId))].map(x => h('button' + (x.deviceId === salidaId ? '.primario' : ''), { onclick: async () => { try { await audio.salida(x.deviceId); salidaId = x.deviceId; localStorage.setItem('ny_salida', salidaId); emitir(); d.close(); sonar('*chan'); } catch (e) { avisar('Esa salida no responde', 1); } } }, x.label || 'Salida')))); d.onclose = () => d.remove(); document.body.append(d); d.showModal();
   }
   document.body.replaceChildren(
-    h('header', h('h1', 'New Year'), h('small.suave', { id: 'avance' }), chip('c-pant', () => pant ? completar() : abrirPantalla()), chip('c-mesa', () => { audio.despertar(); if (mesa.conectado) return preguntar('¿Desconectar el Macrodeck?', 'Desconectar', () => mesa.desconectar()); if (!MD.BleTransport.disponible()) return avisar('Este navegador no tiene Bluetooth: usá Chrome', 1); mesa.conectar().catch(() => {}); }), h('span.chip', { id: 'c-bat' }, h('i'), h('span')), h('div.crece'), h('button', { onclick: elegirSalida }, 'Parlante'), h('button', { onclick: chequeo }, 'Chequeo'), h('button', { id: 'b-edit', 'aria-pressed': 'false', onclick: () => { editando = !editando; document.body.classList.toggle('editando', editando); $('b-edit').textContent = editando ? 'Volver al show' : 'Editar'; $('b-edit').setAttribute('aria-pressed', editando); lista(); marcar(); editor(); } }, 'Editar'), h('div.reloj', h('b', { id: 'crono', title: 'Tiempo de show (clic para poner en cero)', onclick: () => preguntar('¿Volver al principio del show y poner el reloj en cero?', 'Volver', () => { audio.cortar(); motor = new NY.Motor(show); otra++; alEntrar(); pintar(); }) }), h('small', { id: 'hora' }))),
+    h('header', h('h1', 'New Year'), h('small.suave', { id: 'avance' }), chip('c-pant', () => pant ? completar() : abrirPantalla()), chip('c-mesa', () => { audio.despertar(); if (mesa.conectado) return preguntar('¿Desconectar el Macrodeck?', 'Desconectar', () => mesa.desconectar()); if (!MD.BleTransport.disponible()) return avisar('Este navegador no tiene Bluetooth: usá Chrome', 1); mesa.conectar().catch(() => {}); }), h('span.chip', { id: 'c-bat' }, h('i'), h('span')), h('div.crece'), h('button', { onclick: elegirSalida }, 'Parlante'), h('button', { onclick: chequeo }, 'Chequeo'), h('button', { id: 'b-edit', 'aria-pressed': 'false', onclick: () => { editando = !editando; document.body.classList.toggle('editando', editando); $('b-edit').textContent = editando ? 'Volver al show' : 'Editar'; $('b-edit').setAttribute('aria-pressed', editando); lista(); marcar(); editor(); } }, 'Editar'), h('div.reloj', h('b', { id: 'crono', title: 'Tiempo de show (clic para poner en cero)', onclick: () => preguntar('¿Volver al principio del show y poner el reloj en cero?', 'Volver', () => { audio.cortar(); audio.olvidarMusicas(); motor = new NY.Motor(show); otra++; alEntrar(); pintar(); }) }), h('small', { id: 'hora' }))),
     h('main', h('ol', { id: 'lista' }),
       h('section.medio', h('div.mons', h('figure', h('figcaption', h('b.rojo', 'Al aire'), h('span', { id: 'aire-n' }), h('em', { id: 'aire-t' })), h('div.mon', { id: 'aire' }), h('div.prog', h('i', { id: 'aire-p' }))), h('figure', h('figcaption', h('b', 'Sigue'), h('span', { id: 'sigue-n' })), h('div.mon', { id: 'sigue' }))),
         h('p', { id: 'nota' }), h('div.gofila', h('button', { id: 'go', onclick: () => { audio.despertar(); hacer('go'); } }, 'GO'), h('div', { id: 'debate', hidden: true }, h('small', 'Debate'), h('b'))),
-        h('div', { id: 'teclas' }), h('div', { id: 'voto', hidden: true }), h('div.vols', rango('efectos', 'Efectos'), rango('musica', 'Música'), rango('video', 'Videos'), h('div.vu', h('i', { id: 'vu' })))),
+        h('div', { id: 'teclas' }), h('div', { id: 'voto', hidden: true }), h('div.vols', rango('maestro', 'General (la perilla)'), rango('efectos', 'Aplausos y efectos'), rango('musica', 'Música'), rango('video', 'Videos'), h('div.vu', h('i', { id: 'vu' })))),
       h('aside', { id: 'editor' })), h('div', { id: 'aviso', role: 'status' }));
-  audio.onTecla = () => { marcar(); espejo(); };
+  audio.onTecla = () => { marcar(); espejo(); }; audio.onError = x => { avisar(x.message === 'vacia' ? 'Esa tecla no tiene sonido: elegilo en Editar' : 'Ese sonido no carga', 1); marcar(); };
   teclado(); pintar();
   if (navigator.locks) navigator.locks.request('ny-cabina', { ifAvailable: true }, l => l ? new Promise(() => {}) : avisar('New Year ya está abierta en otra ventana: cerrá una, se pisan', 1)).catch(() => {});
   addEventListener('pointerdown', () => { audio.despertar(); if (salidaId) audio.salida(salidaId).catch(() => {}); precargar(); }, { once: true });

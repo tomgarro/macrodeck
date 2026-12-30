@@ -41,7 +41,7 @@ figcaption{display:flex;gap:8px;align-items:baseline;margin-bottom:6px}figcaptio
 .es-cabina .tk{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:78px;padding:8px 4px;touch-action:none;user-select:none;min-width:0}
 .tk small{position:absolute;top:5px;left:8px;color:var(--tx2);font-size:.7rem}.tk span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ico{width:30px;height:30px;image-rendering:pixelated}
 .es-cabina .tk.on{background:#5a4a24}.es-cabina .tk.vota{background:#2b3a2e}.es-cabina .tk.vota.on{background:#47704f}.tk.sel{outline:2px solid var(--tx)}
-.vols{display:grid;grid-template-columns:repeat(3,1fr);gap:4px 18px}.vol span{color:var(--tx2);font-size:.85rem}.vu{grid-column:1/-1;height:6px;background:var(--panel2);border-radius:3px;overflow:hidden}.vu i{display:block;height:100%;width:0;background:var(--ok)}
+.vols{display:grid;grid-template-columns:repeat(4,1fr);gap:4px 18px}.vol span{color:var(--tx2);font-size:.85rem}.vu{grid-column:1/-1;height:6px;background:var(--panel2);border-radius:3px;overflow:hidden}.vu i{display:block;height:100%;width:0;background:var(--ok)}
 #voto{background:var(--panel);border-radius:14px;padding:12px 14px;display:grid;gap:6px}#voto .cab{display:flex;justify-content:space-between}#voto .cab span{color:var(--tx2)}
 .cand{display:flex;align-items:center;gap:10px}.cand span{flex:1}.cand em{font-style:normal;font-weight:700;font-size:1.3rem;min-width:2ch;text-align:center}.cand button{min-width:44px}
 #editor{display:none;padding:14px 16px;overflow-y:auto;border-left:1px solid var(--linea)}.editando #editor{display:block}
@@ -98,3 +98,4 @@ dialog{background:var(--panel);color:var(--tx);border:0;border-radius:16px;paddi
 .pan.ya{transition:none}.velos{position:absolute;inset:0;container-type:size;display:grid;place-items:center;pointer-events:none;overflow:hidden}
 .velo{grid-area:1/1;width:min(100cqw,177.778cqh);aspect-ratio:16/9;background:#fdfefc;opacity:0;transition:opacity .42s ease-in-out;will-change:opacity;z-index:3}.velo.baja{transition-duration:.52s}.velo.copia{background:none}.velo.fijo{z-index:1}.velos .confeti{z-index:2}.disuelve,.velo.disuelve,.pan.ya.disuelve{transition:opacity 1.1s linear}.velo.ya{transition:none}.velo.glitch{opacity:1;background:none}
 .dos{display:grid;grid-template-columns:1fr 1fr;gap:.7em;align-items:end}
+.es-cabina .tk.espera{background:none;outline:2px dashed #c9a24a;outline-offset:-2px}

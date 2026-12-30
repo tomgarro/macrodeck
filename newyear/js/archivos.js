@@ -10,7 +10,7 @@ window.NY = window.NY || {};
     const u = URL.createObjectURL(blob);
     try {
       if (tipo === 'imagen') { const i = new Image(); i.src = u; await i.decode(); return { mini: chico(i, i.naturalWidth, i.naturalHeight), dur: 0 }; }
-      if (tipo === 'audio') { const b = await NY.audio.iniciar().decodeAudioData(await blob.arrayBuffer()); return { dur: b.duration, mini: '' }; }
+      if (tipo === 'audio') { return Object.assign({ mini: '' }, await NY.audio.medirNivel(await blob.arrayBuffer())); }
       const v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.src = u; await espera(v, 'loadeddata');
       if (!v.videoWidth) throw new Error('se escucha pero no se ve');
       const dur = isFinite(v.duration) ? v.duration : 0; if (dur > .5) { v.currentTime = dur * .3; await espera(v, 'seeked'); }
@@ -22,7 +22,7 @@ window.NY = window.NY || {};
     const m = mime(f), tipo = m.startsWith('video/') ? 'video' : m.startsWith('audio/') ? 'audio' : m.startsWith('image/') ? 'imagen' : '';
     if (!tipo) throw new Error('no es video, audio ni imagen');
     let r; try { r = await revisar(f, tipo); } catch (e) { throw new Error(tipo === 'video' ? 'Chrome no puede con ese video (' + e.message + '). Pasalo a MP4 (H.264)' : e.message); }
-    const x = { id: id || NY.id(), nombre: f.name.replace(/\.[^.]+$/, ''), archivo: f.name, tipo, mime: m, tam: f.size, dur: r.dur, mini: r.mini, blob: f.type ? f : new Blob([f], { type: m }) };
+    const x = { id: id || NY.id(), nombre: f.name.replace(/\.[^.]+$/, ''), archivo: f.name, tipo, mime: m, tam: f.size, dur: r.dur, mini: r.mini, ...(tipo === 'audio' ? { lufs: r.lufs, pico: r.pico } : {}), blob: f.type ? f : new Blob([f], { type: m }) };
     await NY.db.poner(x); return x;
   };
   const limpio = s => s.normalize('NFC').replace(/[^\p{L}\p{N} ._-]/gu, '').trim().slice(0, 80) || 'archivo';
@@ -47,8 +47,23 @@ window.NY = window.NY || {};
     const d = JSON.parse(await j.text()), show = NY.normalizar(d.show || d), porNombre = {}, faltan = []; files.forEach(f => { porNombre[f.name.normalize('NFC')] = f; });
     let n = 0; for (const m of d.media || []) { decir(`Cargando ${++n} de ${d.media.length}…`); const f = porNombre[String(m.archivo).normalize('NFC')]; if (!f) { faltan.push(m.nombre); continue; } try { const x = await NY.meter(f, m.id); x.nombre = m.nombre; await NY.db.poner(x); } catch (e) { faltan.push(m.nombre + ' (' + e.message + ')'); } }
     const f = await NY.filminas(files.filter(x => !(d.media || []).some(m => String(m.archivo).normalize('NFC') === x.name.normalize('NFC'))), show, decir);
+    const s = await NY.sonidosTecla(files, show, decir);
+    // En la web el show viene sin las musicas: si este navegador ya las tiene cargadas, siguen en su tecla
+    for (let i = 5; i < 10; i++) { const k = show.teclas[i], id = idTecla(i); if (k.accion === 'musical' && !k.sonidos.length && await NY.db.media(id)) k.sonidos = [id]; }
     await NY.limpiarFilminas(show);
-    return { show, faltan: faltan.concat(f.errores), filminas: f };
+    return { show, faltan: faltan.concat(f.errores, s.errores), filminas: f };
+  };
+  // Sonidos de la fila de abajo: A2.mp3, B2.m4a... El nombre dice la tecla
+  const idTecla = i => 'tecla-' + 'abcde'[i - 5] + '2';
+  NY.teclaDe = f => { const m = /^\s*([a-e])2(?![\p{L}\p{N}])/iu.exec(f.name); return m && mime(f).startsWith('audio/') ? 5 + 'abcde'.indexOf(m[1].toLowerCase()) : -1; };
+  NY.sonidosTecla = async function (files, show, decir) {
+    const cargados = [], errores = [];
+    for (const f of files) {
+      const i = NY.teclaDe(f); if (i < 0) continue; const nom = 'ABCDE'[i - 5] + '2'; if (cargados.includes(nom)) { errores.push('hay dos archivos ' + nom); continue; }
+      decir('Cargando y nivelando ' + nom + '…');
+      try { const x = await NY.meter(f, idTecla(i)); NY.audio.olvidar(x.id); show.teclas[i] = NY.musical(Object.assign({}, show.teclas[i], { accion: 'musical', sonidos: [x.id] })); cargados.push(nom); } catch (e) { errores.push(f.name + ': ' + e.message); }
+    }
+    return { cargados, errores };
   };
   // Filminas numeradas: 1.png, 2.mp4, 16 Votacion.jpg... El numero de adelante es el lugar en el show, sin importar el tipo de archivo
   NY.numeroDe = f => { const m = /^\s*0*(\d{1,3})(?!\d)/.exec(f.name), t = mime(f); return m && /^(image|video)\//.test(t) ? +m[1] : -1; };
