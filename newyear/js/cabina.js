@@ -159,7 +159,7 @@ NY.iniciarCabina = async function () {
     $('nota').textContent = [horario(), motor.item && motor.item.nota].filter(Boolean).join(' · '); $('go').disabled = motor.fin;
   }
   // Hora a la que toca cada filmina segun el plan. Un video dura lo que dura; los de ganador y nominados son cortos y quedan en pantalla mientras sube o se debate, asi que vale el plan. Una que falta reserva su plan hasta que llegue; una opcional que falta no cuenta y su tiempo pasa al cierre, asi el total no cambia
-  const planDe = it => { const m = media[it.media]; const v = it.clase === 'video' && !it.base && m && m.dur ? Math.ceil((m.dur + 1) / 5) * 5 : 0, p = +it.plan || 0; return v && it.rol !== 'ganador' && !it.crono ? v : Math.max(v, p); };
+  const planDe = it => { const m = media[it.media]; const v = it.clase === 'video' && !it.base && m && m.dur ? Math.ceil((m.dur + .9) / 5) * 5 : 0, p = +it.plan || 0; return v && it.rol !== 'ganador' && !it.crono ? v : Math.max(v, p); };
   function horario(i = motor.i, fase = motor.fase, corto = false) {
     const it = show.items[i]; if (!show.total || !it) return '';
     const suma = (a, b) => { let t = 0; for (let i = a; i < b; i++) { const it = show.items[i]; if (!it.opc || !motor.vacia(it)) t += it.tipo === 'premio' ? (it.planes || [0, 0])[0] + (it.planes || [0, 0])[1] : planDe(it); } return t; };
