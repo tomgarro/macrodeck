@@ -158,11 +158,11 @@ NY.iniciarCabina = async function () {
     $('sigue-n').textContent = s ? nom(s.it) + (NY.FASES[s.fase] ? ' · ' + NY.FASES[s.fase] : '') : 'No queda nada';
     $('nota').textContent = [horario(), motor.item && motor.item.nota].filter(Boolean).join(' · '); $('go').disabled = motor.fin;
   }
-  // Hora a la que toca cada filmina segun el plan. Un video dura lo que dura; los de ganador y nominados son cortos y quedan en pantalla mientras sube o se debate, asi que vale el plan. Las que faltan no cuentan y su tiempo pasa al cierre, asi el total no cambia
+  // Hora a la que toca cada filmina segun el plan. Un video dura lo que dura; los de ganador y nominados son cortos y quedan en pantalla mientras sube o se debate, asi que vale el plan. Una que falta reserva su plan hasta que llegue; una opcional que falta no cuenta y su tiempo pasa al cierre, asi el total no cambia
   const planDe = it => { const m = media[it.media]; const v = it.clase === 'video' && !it.base && m && m.dur ? Math.ceil((m.dur + 1) / 5) * 5 : 0, p = +it.plan || 0; return v && it.rol !== 'ganador' && !it.crono ? v : Math.max(v, p); };
   function horario(i = motor.i, fase = motor.fase, corto = false) {
     const it = show.items[i]; if (!show.total || !it) return '';
-    const suma = (a, b) => { let t = 0; for (let i = a; i < b; i++) { const it = show.items[i]; if (!motor.vacia(it)) t += it.tipo === 'premio' ? (it.planes || [0, 0])[0] + (it.planes || [0, 0])[1] : planDe(it); } return t; };
+    const suma = (a, b) => { let t = 0; for (let i = a; i < b; i++) { const it = show.items[i]; if (!it.opc || !motor.vacia(it)) t += it.tipo === 'premio' ? (it.planes || [0, 0])[0] + (it.planes || [0, 0])[1] : planDe(it); } return t; };
     const n = show.items.length, c = show.items.findIndex(x => x.cierre), fin = i => show.total - suma(i, n);      // el colchon (cierre) absorbe la diferencia: lo que va despues se cuenta desde el final
     let t = c >= 0 && i > c ? Math.max(suma(0, i), fin(i)) : suma(0, i); if (it.tipo === 'premio' && it.planes) { if (fase === 'ganador') t += it.planes[0]; if (!corto) return 'Entra ' + mmss(t) + ' · Sale ' + mmss(t + it.planes[fase === 'ganador' ? 1 : 0]); }
     if (corto) return mmss(t);
