@@ -99,10 +99,12 @@ window.NY = window.NY || {};
   NY.pasador = function () {
     const caja = h('div.velos'), velos = {}; let turno = 0, corta = null, fijo = null;
     // El dorado de un video nunca es igual al de una imagen (y cambia de una compu a otra). Por eso el marco compartido es una sola foto de lo que ya se veia,
-    // que queda quieta encima mientras las filminas usen ese marco: el tono no salta, venga lo que venga abajo
+    // que queda quieta encima mientras las filminas usen ese marco: el tono no salta, venga lo que venga abajo.
+    // Si lo que entra es un video, la foto se disuelve apenas arranca: despues el video puede mostrar cualquier otra cosa y no tiene que quedar nada encima
     const copia = p => { const c = h('canvas.velo.copia', { width: 1920, height: 1080 }), f = figura(p); try { if (f) c.getContext('2d').drawImage(f, 0, 0, 1920, 1080); } catch (e) {} return c; };
     const fijar = (k, g, viejo) => { if (fijo && fijo.k === k) return; soltarFijo(); const pt = [[0, 0], [100, 0], [100, 100], [0, 100], [0, 0], ...g, g[0], [0, 0]]; fijo = copia(viejo); fijo.k = k; fijo.classList.add('fijo'); fijo.style.clipPath = 'polygon(evenodd,' + pt.map(q => q[0] + '% ' + q[1] + '%').join(',') + ')'; caja.append(fijo); void fijo.offsetWidth; fijo.style.opacity = 1; };
     const soltarFijo = () => { if (fijo) fijo.remove(); fijo = null; };
+    const aflojar = () => { const f = fijo; fijo = null; if (!f) return; f.classList.add('disuelve'); void f.offsetWidth; f.style.opacity = 0; setTimeout(() => f.remove(), DISUELVE + 60); };
     const velo = (k, g) => velos[k] || (velos[k] = h('div.velo', g ? { style: 'clip-path:polygon(' + g.map(q => q[0] + '% ' + q[1] + '%').join(',') + ')' } : {}), caja.append(velos[k]), velos[k]);
     const bajar = ya => { void caja.offsetWidth; Object.values(velos).forEach(v => { v.classList.toggle('ya', !!ya); v.classList.add('baja'); v.style.opacity = 0; }); };
     function glitch(viejo, nuevo) {      // bandas que se corren y cambian una sola vez cada una: disruptivo, pero sin destellos de pantalla completa
@@ -129,7 +131,7 @@ window.NY = window.NY || {};
       const v = k < 0 ? velo('todo') : velo(k, marcos[k]);
       void v.offsetWidth; const va = +getComputedStyle(v).opacity; v.classList.remove('ya', 'baja'); v.style.opacity = 1; if (k >= 0) fijar(k, marcos[k], viejo);
       await espera(SUBE * (1 - va) + 20); if (yo !== turno) return false;
-      const l = poner(); if (k < 0) soltarFijo(); await l; quitar(); if (yo !== turno) return false; bajar(); return true;
+      const l = poner(); if (k < 0) soltarFijo(); if (e.k === 'video') { await l; aflojar(); } else await l; quitar(); if (yo !== turno) return false; bajar(); return true;
     }
     return { caja, pasar, soltar(todo) { turno++; if (corta) corta(); if (todo) { soltarFijo(); caja.querySelectorAll('.copia').forEach(x => x.remove()); } bajar(true); } };
   };
