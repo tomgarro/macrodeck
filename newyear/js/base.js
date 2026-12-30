@@ -60,12 +60,12 @@ window.NY = window.NY || {};
   };
   // Teclas musicales: los mismos modos y opciones que la app de D&D
   NY.MODOS = { una_vez: 'Una vez', loop: 'Loop (un toque prende, otro apaga)', intro_loop: 'Intro + loop', mantener: 'Mantener (suena mientras apretás)', azar: 'Al azar, de una lista', secuencia: 'Secuencia (cada toque, el siguiente)' };
-  NY.RETOQUES = { superponer: 'Suena encima', reiniciar: 'Empieza de nuevo', ignorar: 'No hace nada hasta que termine' };
+  NY.RETOQUES = { superponer: 'Suena encima', reiniciar: 'Empieza de nuevo', ignorar: 'No hace nada hasta que termine', apagar: 'Se apaga, con su fade out' };
   NY.GRUPOS = { no: 'No', g1: 'Sí, los del grupo 1', g2: 'Sí, los del grupo 2' };
   NY.musical = o => {
     const n = (x, d, a, b) => x == null || x === '' || !isFinite(x) ? d : Math.max(a, Math.min(b, +x)), k = Object.assign({ accion: 'musical', icono: 'nota' }, o);
     if (!NY.MODOS[k.modo]) k.modo = 'una_vez'; if (!NY.RETOQUES[k.retoque]) k.retoque = 'superponer'; if (!NY.GRUPOS[k.grupo]) k.grupo = 'no';
-    k.sonidos = (Array.isArray(k.sonidos) ? k.sonidos : []).filter(x => x && typeof x === 'string'); k.vol = n(k.vol, 100, 0, 150); k.entrada = n(k.entrada, 0, 0, 20); k.salida = n(k.salida, .4, 0, 20); k.alSoltar = k.alSoltar || '';
+    k.sonidos = (Array.isArray(k.sonidos) ? k.sonidos : []).filter(x => x && typeof x === 'string'); k.vol = n(k.vol, 100, 0, 150); k.entrada = n(k.entrada, 0, 0, 30); k.salida = n(k.salida, .4, 0, 30); k.cierre = n(k.cierre, 0, 0, 30);   // salida: al apagar un loop o soltar; cierre: al final de los que terminan solos k.alSoltar = k.alSoltar || '';
     return k;
   };
   NY.teclasFabrica = () => [

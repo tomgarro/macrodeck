@@ -88,7 +88,7 @@ NY.iniciarCabina = async function () {
     if (!abajo) return;
     if (cualVoto(i) != null) { if (votado(i)) { motor.votar(cualVoto(i), 1); pintar(); } else avisar(motor.fase === 'voto' ? 'La pantalla está en negro: volvé antes de votar' : 'Esa tecla suma votos solo en la votación'); return; }
     if (k.accion === 'musical') { if (k.sonidos.some(x => /grillos/.test(x))) { huevo = huevo.filter(t => Date.now() - t < 5000).concat(Date.now()); if (huevo.length >= 3) { huevo = []; canal.postMessage({ de: 'cabina', t: 'huevo' }); } } }
-    else if (k.accion === 'callar') { audio.apagar(1.5); marcar(); espejo(); }                     // la filmina queda como esta
+    else if (k.accion === 'callar') { audio.apagar(k.salida == null ? 1.5 : k.salida); marcar(); espejo(); }                     // la filmina queda como esta
     else if (k.accion === 'comodin') sonar(motor.item && motor.item.comodin || k.sonido);
     else if (k.accion !== 'nada') hacer(k.accion);
   }
@@ -271,15 +271,16 @@ NY.iniciarCabina = async function () {
       const c = () => { teclado(); mesa.mapa(show.teclas); }; let mt; const luego = () => { teclado(); clearTimeout(mt); mt = setTimeout(() => mesa.mapa(show.teclas), 1500); };
       q.push(h('h2', 'Tecla ' + 'ABCDE'[selTecla % 5] + (selTecla < 5 ? 1 : 2)), campo('Nombre', h('input', { type: 'text', maxlength: 18, value: k.nombre, oninput: e => { k.nombre = e.target.value; luego(); guardar(); } })), campo('Qué hace', sel1(k, 'accion', NY.ACCIONES, () => { if (k.accion === 'musical') Object.assign(k, NY.musical(k)); audio.apagarTecla(selTecla, .1); c(); editor(); })));
       if (k.accion === 'comodin') q.push(campo('Sonido', elegir(k, 'sonido', ['audio'], 'Sin sonido')));
+      if (k.accion === 'callar') q.push(campo('Fade out de todo lo que suena, en segundos', segs(k, 'salida', 1.5)));
       if (k.accion === 'musical') {
-        if (!k.modo) Object.assign(k, NY.musical(k)); const nt = selTecla, m = k.modo, varios = ['azar', 'secuencia', 'intro_loop'].includes(m), esLoop = m === 'loop' || m === 'intro_loop', de0 = (o, a, b, st) => num(k, o, a, b, st);
+        if (!k.modo || k.cierre == null) Object.assign(k, NY.musical(k)); const nt = selTecla, m = k.modo, varios = ['azar', 'secuencia', 'intro_loop'].includes(m), esLoop = m === 'loop' || m === 'intro_loop';
         const uno = n => { const p = { s: k.sonidos[n] || '' }; return elegir(p, 's', ['audio'], n < k.sonidos.length ? 'Sacar' : varios && k.sonidos.length ? 'Agregar otro…' : 'Elegí un sonido', () => { if (p.s) k.sonidos[n] = p.s; else k.sonidos.splice(n, 1); mesa.mapa(show.teclas); }); };
         q.push(campo('Cómo suena', sel1(k, 'modo', NY.MODOS, () => { audio.apagarTecla(nt, .1); c(); editor(); })));
         if (varios) { for (let n = 0; n <= k.sonidos.length; n++) q.push(campo(n === k.sonidos.length ? 'Sumar un sonido' : m === 'intro_loop' ? (n === k.sonidos.length - 1 ? 'Loop (el último se repite)' : 'Intro ' + (n + 1)) : 'Sonido ' + (n + 1), uno(n))); } else q.push(campo('Sonido', uno(0)));
-        q.push(campo('Volumen de esta tecla', h('input', { type: 'range', min: 0, max: 150, value: k.vol, oninput: e => { k.vol = +e.target.value; audio.volTecla(nt, k.vol); guardar(); } })),
-          campo('Fade de entrada, en segundos (0 = sin fade)', de0('entrada', 0, 20, .1)));
-        if (esLoop || m === 'mantener') q.push(campo('Fade de salida, en segundos (0 = sin fade)', de0('salida', 0, 20, .1)));
-        else q.push(campo('Si la tocás mientras suena', sel1(k, 'retoque', NY.RETOQUES)));
+        q.push(campo('Volumen de esta tecla', h('input', { type: 'range', min: 0, max: 150, value: k.vol, oninput: e => { k.vol = +e.target.value; audio.volTecla(nt, k.vol); guardar(); } })));
+        const sale = esLoop || m === 'mantener' ? 'salida' : 'cierre', cuenta = h('p.suave', { id: 'cuenta-fade' }), calc = () => contarFade(k, sale, cuenta);
+        q.push(h('div.dos', campo('Fade in, en segundos', segs(k, 'entrada', 0, calc)), campo('Fade out, en segundos', segs(k, sale, 0, calc))), cuenta); calc();
+        if (sale === 'cierre') q.push(campo('Si la tocás mientras suena', sel1(k, 'retoque', NY.RETOQUES)));
         if (esLoop) q.push(campo('Al prenderlo, apagar otros loops', sel1(k, 'grupo', NY.GRUPOS)));
         if (m === 'mantener') q.push(campo('Al soltar', elegir(k, 'alSoltar', ['audio'], 'Nada')));
         q.push(h('button.primario', { onpointerdown: e => { e.currentTarget.setPointerCapture(e.pointerId); tecla(nt, true); }, onpointerup: () => tecla(nt, false), onpointercancel: () => tecla(nt, false) }, m === 'mantener' ? 'Probar (mantené apretado)' : 'Probar'));
@@ -296,6 +297,18 @@ NY.iniciarCabina = async function () {
   const abiertos = {}; const det = (t, f) => { const d = h('details', h('summary', t)); const ll = () => { d.append(...[f()].flat(3)); }; if (abiertos[t]) { d.open = true; ll(); } d.ontoggle = () => { abiertos[t] = d.open; if (d.open && d.children.length === 1) ll(); }; return d; };
   const sel1 = (o, k, ops, f) => { const s = h('select', { onchange: e => { o[k] = e.target.value; cambio(); if (f) f(); } }, Object.entries(ops).map(([v, t]) => h('option', { value: v }, t))); s.value = o[k] || Object.keys(ops)[0]; return s; };
   const num = (o, k, a, b, st) => h('input', { type: 'number', min: a, max: b, step: st, value: o[k], onchange: e => { o[k] = Math.max(a, Math.min(b, +e.target.value || 0)); e.target.value = o[k]; cambio(); } });
+  // Segundos de un fade: se guarda mientras se escribe, asi Probar ya usa el numero nuevo
+  const segs = (o, k, def, f) => h('input', { type: 'number', min: 0, max: 30, step: .5, value: o[k] == null ? def : o[k], oninput: e => { o[k] = Math.max(0, Math.min(30, +e.target.value || 0)); guardar(); if (f) f(); }, onchange: e => { e.target.value = o[k] == null ? def : o[k]; } });
+  const enSeg = x => String(Math.round(x * 10) / 10).replace('.', ',') + ' s';
+  async function contarFade(k, sale, p) {
+    const a = k.entrada, b = k[sale], id = k.sonidos[0], sube = a ? 'Sube en ' + enSeg(a) : 'Entra de golpe';
+    if (k.modo === 'mantener') return p.textContent = sube + ' al apretar y ' + (b ? 'baja en ' + enSeg(b) : 'se corta') + ' al soltar.';
+    if (sale === 'salida') return p.textContent = sube + ' al prenderlo y ' + (b ? 'baja en ' + enSeg(b) : 'se corta') + ' al apagarlo.';
+    if (k.modo !== 'una_vez') return p.textContent = 'En cada sonido: ' + sube.toLowerCase() + ' y ' + (b ? 'baja en los últimos ' + enSeg(b) : 'termina sin fade') + '.';
+    if (!id) return p.textContent = ''; let d; try { d = await audio.duracion(id, media[id]); } catch (e) { return p.textContent = ''; }
+    if (a !== k.entrada || b !== k[sale]) return;                        // ya se escribio otro numero
+    p.textContent = 'Dura ' + enSeg(d) + '. ' + (a + b > d ? 'Los dos fades no entran: la app los acorta parejo.' : sube + ', suena entero ' + enSeg(d - a - b) + (b ? ' y baja en los últimos ' + enSeg(b) : ' y termina sin fade') + '.');
+  }
   const version = document.querySelector('meta[name="app-version"]').content;
   async function exportar() { if (!window.showDirectoryPicker) return avisar('Para guardar en carpeta hace falta Chrome', 1); try { const n = await NY.exportar(show, media, avisar); avisar('Listo: show guardado con ' + n + ' archivos'); } catch (e) { if (e.name !== 'AbortError') avisar('No se pudo guardar: ' + e.message, 1); } }
   const resumen = f => (f.cargadas.length > 1 ? f.cargadas.length + ' filminas cargadas' : 'Filmina ' + f.cargadas[0] + ' cargada') + (f.faltan.length ? '. No están: ' + f.faltan.join(', ') : '. Están todas');

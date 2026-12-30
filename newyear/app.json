@@ -1,1 +1,1 @@
-{ "id": "newyear", "name": "New Year", "version": "0.8.6", "url": "https://tomgarro.github.io/macrodeck/newyear/", "icon": "icons/icon-512.png", "accent": "#d4af37", "language": "es", "devices": ["pc"], "repo": "tomgarro/macrodeck-dev" }
+{ "id": "newyear", "name": "New Year", "version": "0.8.7", "url": "https://tomgarro.github.io/macrodeck/newyear/", "icon": "icons/icon-512.png", "accent": "#d4af37", "language": "es", "devices": ["pc"], "repo": "tomgarro/macrodeck-dev" }

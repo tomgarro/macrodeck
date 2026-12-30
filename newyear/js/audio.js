@@ -30,19 +30,22 @@ window.NY = window.NY || {};
   const estT = i => est[i] || (est[i] = { voces: new Set(), loop: false, abajo: false, sec: 0, bolsa: [], ultimo: '', pedido: 0 });
   const blobT = id => regs[id] || (regs[id] = blobDe(id).catch(e => { delete regs[id]; throw e; }));
   const fund = (p, de, a, t, s) => { p.cancelScheduledValues(t); p.setValueAtTime(de, t); if (s > .02) p.linearRampToValueAtTime(a, t + s); else p.setValueAtTime(a, t); };
-  async function voz(i, id, o) {                                         // o: { vol, loop, entrada, cuando, rate, entero, sigue() }
+  async function voz(i, id, o) {                                         // o: { vol, loop, entrada, cierre, cuando, rate, entero, sigue() }
     const e = estT(i), bl = await blobT(id), directo = !o.entero && bl.size > GRANDE, b = directo ? null : await buffer(id);
     if (o.sigue && !o.sigue()) return null;                              // la soltaron o apagaron mientras cargaba
-    const g = ctx.createGain(), v = { g, vol: o.vol, fin: false }, t = Math.max(ctx.currentTime, o.cuando || 0); g.connect(gEf); v.ini = t;
-    const fin = () => { if (v.fin) return; v.fin = true; clearTimeout(v.tm); e.voces.delete(v); vivos.delete(v); if (!e.voces.size) e.loop = false; g.disconnect(); if (NY.audio.onTecla) NY.audio.onTecla(); };
+    const g = ctx.createGain(), f = ctx.createGain(), v = { g, vol: o.vol, fin: false }, t = Math.max(ctx.currentTime, o.cuando || 0); g.connect(f); f.connect(gEf); v.ini = t;   // g: volumen, fade in y apagado; f: fade out del final
+    let sube = o.entrada, baja = o.loop ? 0 : o.cierre || 0;
+    const fin = () => { if (v.fin) return; v.fin = true; clearTimeout(v.tm); clearInterval(v.vig); e.voces.delete(v); vivos.delete(v); if (!e.voces.size) e.loop = false; g.disconnect(); f.disconnect(); if (NY.audio.onTecla) NY.audio.onTecla(); };
     if (directo) {
       const el = new Audio(urlsT[id] || (urlsT[id] = URL.createObjectURL(bl))), m = ctx.createMediaElementSource(el); el.loop = !!o.loop; m.connect(g); el.onended = fin;
       v.ya = () => { el.pause(); m.disconnect(); fin(); }; el.play().catch(() => v.ya());
+      if (baja > .02) v.vig = setInterval(() => { const q = el.duration - el.currentTime; if (!(q <= baja)) return; clearInterval(v.vig); fund(f.gain, 1, .0001, ctx.currentTime, Math.max(.03, q)); }, 50);
     } else {
       const s = ctx.createBufferSource(); s.buffer = b; s.loop = !!o.loop; s.playbackRate.value = o.rate || 1; s.connect(g); s.onended = fin; s.start(t); v.dur = b.duration;
+      const largo = b.duration / (o.rate || 1); if (baja > .02) { if (sube + baja > largo) { const r = largo / (sube + baja); sube *= r; baja *= r; } fund(f.gain, 1, .0001, t + largo - baja, baja); }   // si no entran los dos, se achican parejo
       v.ya = () => { try { s.stop(); } catch (x) {} fin(); };
     }
-    fund(g.gain, o.entrada > .02 ? .0001 : o.vol, o.vol, t, o.entrada);
+    fund(g.gain, sube > .02 ? .0001 : o.vol, o.vol, t, sube);
     v.parar = s => { if (v.fin || v.yendo) return; v.yendo = true; const a = ctx.currentTime; if (v.ini > a + .02) s = 0; if (!(s > .03)) return v.ya(); fund(g.gain, Math.max(.0001, g.gain.value), .0001, a, s); v.tm = setTimeout(v.ya, s * 1000 + 60); };
     e.voces.add(v); vivos.add(v); return v;
   }
@@ -60,7 +63,7 @@ window.NY = window.NY || {};
     if (esLoop && e.loop) return apagarT(i, k.salida);
     if (esLoop || k.modo === 'mantener') {
       if (k.modo === 'mantener') apagarT(i, .05);
-      if (esLoop && k.grupo !== 'no') teclas.forEach((x, j) => { if (j !== i && x.accion === 'musical' && x.grupo === k.grupo && estT(j).loop) apagarT(j, Math.max(1.5, x.salida)); });
+      if (esLoop && k.grupo !== 'no') teclas.forEach((x, j) => { if (j !== i && x.accion === 'musical' && x.grupo === k.grupo && estT(j).loop) apagarT(j, x.salida); });
       e.loop = true; const p = ++e.pedido, sigue = () => e.loop && e.pedido === p;
       try {
         if (k.modo !== 'intro_loop' || s.length < 2) return void await voz(i, s[s.length - 1 && k.modo === 'intro_loop' ? s.length - 1 : 0], Object.assign(o, { loop: true, sigue }));
@@ -70,13 +73,14 @@ window.NY = window.NY || {};
       } catch (x) { apagarT(i, 0); throw x; }
       return;
     }
-    if (e.voces.size) { if (k.retoque === 'ignorar') return; if (k.retoque === 'reiniciar') [...e.voces].forEach(v => v.parar(.04)); }
+    if (e.voces.size) { if (k.retoque === 'ignorar') return; if (k.retoque === 'apagar') { const v = [...e.voces].filter(x => !x.yendo); if (v.length) return void v.forEach(x => x.parar(k.cierre || 0)); } if (k.retoque === 'reiniciar') [...e.voces].forEach(v => v.parar(.04)); }
     const id = k.modo === 'azar' ? alAzar(k, e) : k.modo === 'secuencia' ? s[e.sec++ % s.length] : s[0];
-    await voz(i, id, Object.assign(o, { rate: k.modo === 'azar' ? .96 + Math.random() * .08 : 1 }));
+    await voz(i, id, Object.assign(o, { cierre: k.cierre, rate: k.modo === 'azar' ? .96 + Math.random() * .08 : 1 }));
   }
   NY.audio = {
     teclaMusical, apagarTecla: apagarT, onTecla: null,
     suenaTecla: i => !!est[i] && est[i].voces.size > 0,
+    duracion: async (id, m) => m && m.dur || (await buffer(id)).duration,
     volTecla(i, v) { if (ctx) estT(i).voces.forEach(x => { if (!x.yendo) x.g.gain.setTargetAtTime(v / 100, ctx.currentTime, .03); }); },
     cargarTeclas: ids => Promise.allSettled([...new Set(ids.filter(Boolean))].map(async id => { if ((await blobT(id)).size <= GRANDE) await buffer(id); })),
     iniciar, ponerVol, vol,
