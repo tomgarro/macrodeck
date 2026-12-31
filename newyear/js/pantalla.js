@@ -10,7 +10,7 @@ NY.iniciarPantalla = function () {
   const completa = o => document.documentElement.requestFullscreen(o).catch(() => {});
   document.addEventListener('dblclick', () => document.fullscreenElement ? document.exitFullscreen() : completa());
   const chica = () => !document.fullscreenElement && innerHeight < screen.height - 4;
-  const latir = () => { ayuda.hidden = !chica(); decir({ t: 'vivo', completa: !chica(), clave: e && e.clave, extendida: !!screen.isExtended, x: screenX, y: screenY }); };
+  const latir = () => { ayuda.hidden = !chica(); decir({ t: 'vivo', v: document.querySelector('meta[name="app-version"]').content, completa: !chica(), clave: e && e.clave, extendida: !!screen.isExtended, x: screenX, y: screenY }); };
   setInterval(latir, 1500); addEventListener('resize', latir); document.addEventListener('fullscreenchange', latir);
   addEventListener('pagehide', () => decir({ t: 'chau' }));
   addEventListener('message', ev => { if (ev.origin === location.origin || location.protocol === 'file:') if (ev.data && ev.data.t === 'completa') completa(); });
@@ -27,20 +27,20 @@ NY.iniciarPantalla = function () {
       v.play().catch(() => {}); addEventListener('pointerdown', () => { v.muted = false; }, { once: true });
     }
   }
-  async function mostrar(n) {
+  async function mostrar(n, desde) {
     if (e && n.clave === e.clave && n.k === 'voto') { e = n; if (act && act.clave === n.clave) NY.votos(act, n); return; }
     if (e && n.clave === e.clave && !n.otra) return;
     e = n; const yo = ++turno; timers.forEach(clearTimeout); timers = [];
-    const p = NY.dibujar(n), v = p.video;
+    const p = NY.dibujar(n), v = p.video; let fin = false;
     if (v) {
       v.onended = () => { if (yo === turno) decir({ t: 'fin', clave: n.clave }); };
       v.onerror = () => { if (yo === turno) decir({ t: 'error', txt: 'Este video no se puede reproducir en esta compu' }); };
-      v.ontimeupdate = () => { if (yo === turno) decir({ t: 'tiempo', a: v.currentTime, d: v.duration || 0 }); };
+      v.ontimeupdate = v.onpause = v.onplaying = () => { if (yo === turno) decir({ t: 'tiempo', clave: n.clave, a: v.currentTime, d: v.duration || 0, p: v.paused }); };
       try { v.src = n.media ? await NY.db.url(n.media) : ''; } catch (x) { decir({ t: 'error', txt: 'Falta el archivo de este video' }); }
       if (yo !== turno) return;
       await new Promise(ok => { if (v.readyState >= 2) return ok(); v.onloadeddata = ok; setTimeout(ok, 1500); });   // el anterior sigue en pantalla hasta que haya un cuadro: nunca se ve negro
       if (yo !== turno) return;
-      await new Promise(ok => { v.onseeked = ok; v.currentTime = .001; setTimeout(ok, 400); }); if (yo !== turno) return;      // deja el primer cuadro decodificado: hace falta para comparar los marcos y para que arranque sin salto
+      await new Promise(ok => { v.onseeked = ok; fin = desde > 0 && desde >= v.duration - .2; v.currentTime = Math.max(.001, desde || 0); setTimeout(ok, 400); }); if (yo !== turno) return;      // deja el primer cuadro decodificado: hace falta para comparar los marcos y para que arranque sin salto
     }
     const fotos = [...p.querySelectorAll('img')].map(i => i.lista).filter(Boolean);      // igual con las placas en imagen: entran recien cuando estan listas
     if (fotos.length) { await Promise.race([Promise.all(fotos), new Promise(ok => setTimeout(ok, 1500))]); if (yo !== turno) return; }
@@ -53,7 +53,7 @@ NY.iniciarPantalla = function () {
       if (n.k === 'elenco' && !n.fondo) elenco(p, n);
       if (n.gana) pase.caja.append(NY.confeti(1280, () => act === p));
       if (!v) return new Promise(ok => { requestAnimationFrame(() => requestAnimationFrame(ok)); setTimeout(ok, 80); });
-      tocar(v); return new Promise(ok => { if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(ok); setTimeout(ok, 300); });      // lo viejo tapa hasta que el video tenga un cuadro puesto
+      if (!fin) tocar(v); return new Promise(ok => { if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(ok); setTimeout(ok, 300); });      // lo viejo tapa hasta que el video tenga un cuadro puesto
     }, () => [...base.children].forEach(x => { if (x !== act) soltar(x); }), !!tapada || (e.k === 'negro'));
   }
   function elenco(p, n) {
@@ -70,7 +70,7 @@ NY.iniciarPantalla = function () {
   }
   canal.onmessage = ({ data: m }) => {
     if (m.de !== 'cabina') return;
-    if (m.t === 'estado') { const p0 = pausa; pausa = !!m.pausa; const av = act && act.clave === m.e.clave && act.video; if (av && pausa !== p0) { if (pausa) av.pause(); else if (!tapada && !av.ended) tocar(av); } volV = NY.curva(m.vol); salida = m.salida || ''; if (act && act.video) act.video.volume = volV * NY.curva(e.vol == null ? 100 : e.vol); mostrar(m.e); if (m.tapa !== tapada) tapar(m.tapa, m.logo); if (m.pre && !listo[m.pre]) { listo[m.pre] = 1; NY.db.url(m.pre).catch(() => { delete listo[m.pre]; }); } }
+    if (m.t === 'estado') { const p0 = pausa; pausa = !!m.pausa; const av = act && act.clave === m.e.clave && act.video; if (av && pausa !== p0) { if (pausa) av.pause(); else if (!tapada && !av.ended) tocar(av); } volV = NY.curva(m.vol); salida = m.salida || ''; if (act && act.video) act.video.volume = volV * NY.curva(e.vol == null ? 100 : e.vol); mostrar(m.e, act ? 0 : m.desde); if (m.tapa !== tapada) tapar(m.tapa, m.logo); if (m.pre && !listo[m.pre]) { listo[m.pre] = 1; NY.db.url(m.pre).catch(() => { delete listo[m.pre]; }); } }
     // La cabina mueve el video: aca solo salta, los controles nunca se ven
     if (m.t === 'ir' && act && act.video && act.clave === m.clave) { act.video.currentTime = m.a; if (!pausa && !tapada && act.video.paused) tocar(act.video); }
     if (m.t === 'cerrar') close();

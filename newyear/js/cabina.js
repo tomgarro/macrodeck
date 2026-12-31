@@ -18,7 +18,7 @@ NY.iniciarCabina = async function () {
   const proxVideo = () => { const s = motor.siguiente(); return s && s.fase === 'unico' && s.it.media || ''; };
   let otra = 0;
   const volVideo = () => show.vol.video * show.vol.maestro / 100;           // la perilla es el volumen general: videos, musica y aplausos
-  const estado = () => ({ de: 'cabina', t: 'estado', e: Object.assign(motor.escena(), otra ? { clave: motor.escena().clave + '#' + otra } : {}), tapa: motor.tapa, logo: motor.escena(null, ''), vol: volVideo(), pausa: pausado, salida: salidaId, pre: proxVideo() });
+  const estado = () => ({ de: 'cabina', t: 'estado', e: Object.assign(motor.escena(), otra ? { clave: motor.escena().clave + '#' + otra } : {}), tapa: motor.tapa, logo: motor.escena(null, ''), vol: volVideo(), pausa: pausado, desde: tiempo ? tiempo.a : 0, salida: salidaId, pre: proxVideo() });
   const emitir = () => canal.postMessage(estado());
   function abrirPantalla() {
     audio.despertar();
@@ -29,40 +29,63 @@ NY.iniciarCabina = async function () {
   }
   // El navegador solo deja poner pantalla completa con un clic: el clic de aca se le "presta" a la otra ventana
   function completar() { if (win && !win.closed) { try { win.postMessage({ t: 'completa' }, { targetOrigin: location.protocol === 'file:' ? '*' : location.origin, delegate: 'fullscreen' }); } catch (e) { win.focus(); } } }
+  // Una ventana del proyector que quedo abierta de una version anterior no entiende las ordenes nuevas: se recarga sola, una vez
+  function actualizarPant() {
+    viejaP = true; try { if (win && !win.closed) win.location.replace(new URL('index.html?pantalla', location.href).href); else win = open('index.html?pantalla', 'ny_pantalla'); } catch (e) {}
+    avisar('Actualicé la ventana del proyector. Si no quedó en pantalla completa, tocá "Pantalla"');
+    setTimeout(() => { if (pant && pant.v !== document.querySelector('meta[name="app-version"]').content) avisar('La ventana del proyector quedó con la versión anterior: cerrala y abrila de nuevo', 1); }, 8000);
+  }
   const alTerminar = () => { const f = motor.item && motor.item.fin; if (f === 'seguir') hacer('go', true); else if (f === 'logo') { motor.tapa = 'logo'; pintar(); } };
-  // Sin proyector (para mirar o ensayar), el video se reproduce con sonido en "Al aire". Si la ventana del proyector se abrio alguna vez, no: en pleno show seria un segundo sonido
-  let pausado = false, suelto = false, llevando = false, irT = 0, irA2 = null, quieto = 0;   // control del video: pausado, destrabado, arrastrando la barra
+  // Sin proyector (para mirar o ensayar), el video se reproduce con sonido en "Al aire". Con la ventana del proyector abierta, no: seria un segundo sonido
+  let viejaP = false, pausado = false, llevando = false, irT = 0, irA2 = null, quieto = 0;   // control del video: pausado, arrastrando la barra
   let huboPant = false, vivo = null, movio = false, papel = null;      // movio: al recargar la pagina no arranca solo, por si el proyector sigue abierto
   function enVivo() {
     const e = motor.escena(), clave = estado().e.clave, va = movio && !huboPant && motor.item && e.k === 'video' && e.media;
     if (vivo && (!va || vivo.clave !== clave)) { vivo.v.onended = vivo.v.ontimeupdate = vivo.v.onerror = null; vivo.v.pause(); vivo.v.removeAttribute('src'); vivo.v.load(); vivo = null; }
     if (!va) return null;
     if (!vivo) {
-      const pronto = listoV && listoV.clave === clave, v = pronto ? listoV.v : h('video.lleno', { playsInline: true }), yo = vivo = { v, clave }; listoV = null; v.muted = false; v.loop = e.fin === 'loop';
+      const pronto = listoV && listoV.clave === clave, v = pronto ? listoV.v : h('video.lleno', { playsInline: true }), yo = vivo = { v, clave, desde: tiempo ? tiempo.a : 0, dura: tiempo ? tiempo.d : 0 }; listoV = null; v.muted = false; v.loop = e.fin === 'loop';
       v.ontimeupdate = () => { if (Date.now() > quieto) tiempo = { a: v.currentTime, d: v.duration || 0 }; }; v.onended = () => { if (!motor.tapa) alTerminar(); }; v.onerror = () => avisar('Este video no se puede reproducir en esta compu', 1);
-      db.url(e.media).then(async u => { if (vivo !== yo) return; if (salidaId && v.setSinkId) await v.setSinkId(salidaId).catch(() => {}); if (!pronto) v.src = u; if (!motor.tapa && !pausado) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); }, () => avisar('Falta el archivo de este video', 1));
+      db.url(e.media).then(async u => { if (vivo !== yo) return; if (salidaId && v.setSinkId) await v.setSinkId(salidaId).catch(() => {}); if (!pronto) v.src = u; const fin = yo.desde && yo.desde >= yo.dura - .2; if (yo.desde) v.currentTime = yo.desde; if (!motor.tapa && !pausado && !fin) v.play().catch(() => { v.muted = true; v.play().catch(() => {}); }); }, () => avisar('Falta el archivo de este video', 1));
     } else if (motor.tapa || pausado) vivo.v.pause(); else if (vivo.v.paused && vivo.v.src && !vivo.v.ended) vivo.v.play().catch(() => {});
     vivo.v.volume = NY.curva(volVideo()) * NY.curva(e.vol == null ? 100 : e.vol);
     return vivo.v;
   }
-  // ---- Control del video, solo en la cabina. Con el proyector abierto viene trabado, para no tocarlo sin querer: se destraba por filmina
-  const hayVideo = () => !!(motor.item && (motor.item.tipo === 'video' || motor.item.clase === 'video' && !motor.item.base) && tiempo && tiempo.d);
-  const trabado = () => !!pant && !suelto;
+  // Con el proyector abierto, "Al aire" muestra el mismo video, mudo, al compas de lo que informa el proyector
+  let refl = null;
+  function reflejo() {
+    const e = motor.escena(), clave = estado().e.clave, va = huboPant && motor.item && e.k === 'video' && e.media;
+    if (refl && (!va || refl.clave !== clave)) { refl.v.pause(); refl.v.removeAttribute('src'); refl.v.load(); refl = null; }
+    if (!va) return null;
+    if (!refl) { const v = h('video.lleno', { playsInline: true }), yo = refl = { v, clave, salto: 0 }; v.muted = true; v.loop = e.fin === 'loop'; db.url(e.media).then(u => { if (refl === yo) v.src = u; }, () => avisar('Falta el archivo de este video', 1)); }
+    return refl.v;
+  }
+  function acompasar(m) {
+    if (!refl || m.clave !== refl.clave || refl.v.readyState < 1) return; const v = refl.v, dif = m.a - v.currentTime, ya = Date.now();
+    if (Math.abs(dif) > (m.p ? .05 : .35)) { if (!v.seeking && (m.p || ya - refl.salto > 900)) { refl.salto = ya; v.currentTime = m.a; } } else v.playbackRate = m.p ? 1 : 1 + dif / 4;
+    if (m.p) v.pause(); else if (v.paused) v.play().catch(() => {});
+  }
+  // La ventana del proyector se cerro de verdad (no una recarga): el video sigue aca, desde donde iba
+  function sinPant() { if (pant) return; huboPant = false; monitores(); }
+  // ---- Control del video, solo en la cabina
+  const esVideo = () => !!(motor.item && motor.escena().k === 'video' && motor.escena().media), hayVideo = () => esVideo() && !!(tiempo && tiempo.d);
+  const porArrancar = () => esVideo() && !movio && !huboPant;                 // recien recargada la pagina
+  function arrancar() { movio = true; entro = Date.now(); festejar(); monitores(); }
   function mandarIr() { irT = 0; if (irA2 == null) return; const a = irA2; irA2 = null; if (vivo) { vivo.v.currentTime = a; if (!pausado && !motor.tapa && vivo.v.paused) vivo.v.play().catch(() => {}); } else canal.postMessage({ de: 'cabina', t: 'ir', clave: estado().e.clave, a }); }
-  function saltar(a, ya) { if (!hayVideo() || trabado()) return; a = Math.max(0, Math.min(tiempo.d - .1, a)); tiempo = { a, d: tiempo.d }; quieto = Date.now() + 250; irA2 = a; if (ya) { clearTimeout(irT); mandarIr(); } else if (!irT) irT = setTimeout(mandarIr, 120); relojes(); }
-  function pausar() { if (!hayVideo() || trabado()) return; if (!pausado && tiempo.a >= tiempo.d - .15) return saltar(0, true); pausado = !pausado; emitir(); enVivo(); relojes(); }
-  function mandos(vid) {
-    const c = $('mandos'), b = $('v-ir'); c.classList.toggle('no', !vid); if (!vid) return; const t = trabado(), fin = !pausado && tiempo.a >= tiempo.d - .15;
-    $('v-pausa').disabled = $('v-menos').disabled = $('v-mas').disabled = b.disabled = t; $('v-pausa').textContent = fin ? '↻' : pausado ? '▶' : '❚❚'; $('v-pausa').title = fin ? 'Ver de nuevo' : pausado ? 'Seguir' : 'Pausar'; $('v-pausa').setAttribute('aria-label', $('v-pausa').title);
-    $('v-traba').hidden = !pant; $('v-traba').textContent = t ? 'Destrabar' : 'Trabar'; if (!llevando) { b.max = tiempo.d; b.value = tiempo.a; } b.style.setProperty('--p', 100 * tiempo.a / tiempo.d + '%'); $('v-tiempo').textContent = mmss(tiempo.a) + ' / ' + mmss(tiempo.d);
+  function saltar(a, ya) { if (!hayVideo()) return; a = Math.max(0, Math.min(tiempo.d - .1, a)); tiempo = { a, d: tiempo.d }; quieto = Date.now() + 250; irA2 = a; if (ya) { clearTimeout(irT); mandarIr(); } else if (!irT) irT = setTimeout(mandarIr, 120); relojes(); }
+  function pausar() { if (porArrancar()) return arrancar(); if (!hayVideo()) return; if (!pausado && tiempo.a >= tiempo.d - .15) return saltar(0, true); pausado = !pausado; emitir(); enVivo(); relojes(); }
+  function mandos() {
+    const c = $('mandos'), b = $('v-ir'), es = esVideo(), ini = porArrancar(), t = !hayVideo(), q = tiempo && tiempo.d ? tiempo : { a: 0, d: 0 }; c.classList.toggle('no', !es); if (!es) return; const fin = !t && !pausado && q.a >= q.d - .15;
+    $('v-pausa').disabled = t && !ini; $('v-menos').disabled = $('v-mas').disabled = b.disabled = t; $('v-pausa').textContent = fin ? '↻' : pausado || ini ? '▶' : '❚❚'; $('v-pausa').title = fin ? 'Ver de nuevo' : ini ? 'Reproducir' : pausado ? 'Seguir' : 'Pausar'; $('v-pausa').setAttribute('aria-label', $('v-pausa').title);
+    if (!llevando) { b.max = q.d || 1; b.value = q.a; } b.style.setProperty('--p', (q.d ? 100 * q.a / q.d : 0) + '%'); $('v-tiempo').textContent = mmss(q.a) + ' / ' + mmss(q.d);
   }
   function festejar() { const g = !!motor.escena().gana; papel = g && !huboPant ? NY.confeti(640, c => c === papel) : null; return g; }
   canal.onmessage = ({ data: m }) => {
     if (m.de !== 'pantalla') return;
     if (m.t === 'hola') { emitir(); setTimeout(chips, 50); }
-    else if (m.t === 'vivo') { const antes = !!pant; pant = Object.assign(m, { ts: Date.now() }); huboPant = true; if (!antes) { emitir(); monitores(); } chips(); }
-    else if (m.t === 'chau') { pant = null; chips(); if (motor.inicio) avisar('Se cerró la ventana del proyector', 1); }
-    else if (m.t === 'tiempo') { if (Date.now() > quieto) tiempo = { a: m.a, d: m.d }; relojes(); }
+    else if (m.t === 'vivo') { const antes = !!pant; pant = Object.assign(m, { ts: Date.now() }); huboPant = true; if (!antes) { emitir(); monitores(); } chips(); if (!viejaP && m.v !== document.querySelector('meta[name="app-version"]').content) actualizarPant(); }
+    else if (m.t === 'chau') { pant = null; chips(); setTimeout(sinPant, 2500); setTimeout(() => { if (!pant && motor.inicio) avisar('Se cerró la ventana del proyector', 1); }, 2500); }
+    else if (m.t === 'tiempo') { if (m.clave && m.clave !== estado().e.clave) return; if (Date.now() > quieto) tiempo = { a: m.a, d: m.d }; acompasar(m); relojes(); }
     else if (m.t === 'error') avisar(m.txt, 1);
     else if (m.t === 'fin' && m.clave === estado().e.clave && !motor.tapa) alTerminar();
     else if (m.t === 'tecla') teclaPc(m.key, m.abajo, m.rep);
@@ -70,7 +93,7 @@ NY.iniciarCabina = async function () {
 
   // ---------------- Acciones
   function alEntrar() {                                       // sonidos que van pegados a cada momento
-    movio = true; pausado = suelto = llevando = false; irA2 = null; quieto = 0; clearTimeout(autoT); autoFin = 0; tiempo = null; entro = Date.now(); audio.soltar();
+    movio = true; pausado = llevando = false; irA2 = null; quieto = 0; clearTimeout(autoT); autoFin = 0; tiempo = null; entro = Date.now(); audio.soltar();
     const it = motor.item, f = motor.fase;
     const falla = () => avisar('Un sonido de este momento no carga', 1);
     if (f === 'redoble') { audio.pararMusica(.3); audio.redoblar('*redoble').catch(falla); if (+it.seg > 0) { autoFin = Date.now() + it.seg * 1000; autoT = setTimeout(() => motor.fase === 'redoble' && hacer('go', true), it.seg * 1000); } return; }
@@ -173,11 +196,11 @@ NY.iniciarCabina = async function () {
   function monitorear() {
     const op = { mini: true, minis };
     const aire = motor.tapa === 'negro' ? { k: 'negro' } : motor.tapa === 'logo' ? motor.escena(null, '') : motor.escena();
-    const v = enVivo(), tapado = !!motor.tapa;
-    if (v) { let p = $('aire').querySelector('.vivo'); if (!p || !p.contains(v)) { p = NY.dibujar(motor.escena(), op); p.classList.add('vivo'); p.replaceChildren(v); $('aire').replaceChildren(p); if (v.src && !tapado) v.play().catch(() => {}); } [...$('aire').children].slice(1).forEach(x => x.remove()); if (tapado) $('aire').append(NY.dibujar(aire, op)); }      // el video no se saca de la pagina mientras corre: se frenaria
+    const v = enVivo() || reflejo(), tapado = !!motor.tapa;
+    if (v) { let p = $('aire').querySelector('.vivo'); if (!p || !p.contains(v)) { p = NY.dibujar(motor.escena(), op); p.classList.add('vivo'); p.replaceChildren(v); $('aire').replaceChildren(p); if (vivo && v.src && !tapado && !pausado) v.play().catch(() => {}); } [...$('aire').children].slice(1).forEach(x => x.remove()); if (tapado) $('aire').append(NY.dibujar(aire, op)); }      // el video no se saca de la pagina mientras corre: se frenaria
     else {
       $('aire').replaceChildren(NY.dibujar(aire, op)); const e = motor.escena();
-      if (!movio && !huboPant && !tapado && motor.item && e.k === 'video' && e.media) $('aire').append(h('button.repro', { title: 'Reproducir acá', onclick: () => { movio = true; entro = Date.now(); festejar(); monitores(); } }, '▶'));      // recien recargada la pagina
+      if (!movio && !huboPant && !tapado && motor.item && e.k === 'video' && e.media) $('aire').append(h('button.repro', { title: 'Reproducir acá', onclick: arrancar }, '▶'));      // recien recargada la pagina
     }
     siguiente();
   }
@@ -246,7 +269,7 @@ NY.iniciarCabina = async function () {
     $('crono').textContent = mmss(motor.inicio ? (Date.now() - motor.inicio) / 1000 : 0); $('hora').textContent = new Date().toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
     const vid = hayVideo(); let t = mmss((Date.now() - entro) / 1000), p = 0;
     if (vid) { t = pausado ? 'EN PAUSA' : 'quedan ' + mmss(tiempo.d - tiempo.a); p = tiempo.a / tiempo.d; } else if (autoFin) { const q = Math.max(0, autoFin - Date.now()); t = 'sale en ' + Math.ceil(q / 1000); p = 1 - q / (motor.item.seg * 1000); }
-    $('aire-t').textContent = motor.item ? t : ''; $('aire-p').style.width = 100 * p + '%'; mandos(vid); $('aire-t').classList.toggle('ojo', !!vid && (pausado || tiempo.d - tiempo.a < 10));
+    $('aire-t').textContent = motor.item ? t : ''; $('aire-p').style.width = 100 * p + '%'; mandos(); $('aire-t').classList.toggle('ojo', !!vid && (pausado || tiempo.d - tiempo.a < 10));
   }
   setInterval(() => { relojes(); $('vu').style.width = Math.min(100, audio.nivel() * 110) + '%'; }, 200);
   setInterval(() => { if (pant && Date.now() - pant.ts > 6000) { pant = null; chips(); } espejo(); }, 1500);
@@ -416,9 +439,9 @@ NY.iniciarCabina = async function () {
     h('header', h('h1', 'New Year'), h('small.suave', { id: 'avance' }), chip('c-pant', () => pant ? completar() : abrirPantalla()), chip('c-mesa', () => { audio.despertar(); if (mesa.conectado) return preguntar('¿Desconectar el Macrodeck?', 'Desconectar', () => mesa.desconectar()); if (!MD.BleTransport.disponible()) return avisar('Este navegador no tiene Bluetooth: usá Chrome', 1); mesa.conectar().catch(() => {}); }), h('span.chip', { id: 'c-bat' }, h('i'), h('span')), h('div.crece'), h('button', { onclick: elegirSalida }, 'Parlante'), h('button', { onclick: chequeo }, 'Chequeo'), h('button', { id: 'b-edit', 'aria-pressed': 'false', onclick: () => { editando = !editando; document.body.classList.toggle('editando', editando); $('b-edit').textContent = editando ? 'Volver al show' : 'Editar'; $('b-edit').setAttribute('aria-pressed', editando); lista(); marcar(); editor(); } }, 'Editar'), h('div.reloj', h('b', { id: 'crono', title: 'Tiempo de show (clic para poner en cero)', onclick: () => preguntar('¿Volver al principio del show y poner el reloj en cero?', 'Volver', () => { audio.cortar(); audio.olvidarMusicas(); motor = new NY.Motor(show); otra++; alEntrar(); pintar(); }) }), h('small', { id: 'hora' }))),
     h('main', h('ol', { id: 'lista' }),
       h('section.medio', h('div.mons', h('figure', h('figcaption', h('b.rojo', 'Al aire'), h('span', { id: 'aire-n' }), h('em', { id: 'aire-t' })), h('div.mon', { id: 'aire' }), h('div.prog', h('i', { id: 'aire-p' }))), h('figure', h('figcaption', h('b', 'Sigue'), h('span', { id: 'sigue-n' })), h('div.mon', { id: 'sigue' }))),
-        h('div.no', { id: 'mandos' }, h('button', { id: 'v-pausa', onclick: pausar }), h('button', { id: 'v-menos', title: '5 segundos para atrás', onclick: () => saltar(tiempo.a - 5, true) }, '−5'),
+        h('div.no', { id: 'mandos' }, h('button', { id: 'v-pausa', onclick: pausar }), h('button', { id: 'v-menos', title: '5 segundos para atrás', onclick: () => tiempo && saltar(tiempo.a - 5, true) }, '−5'),
           h('input', { id: 'v-ir', type: 'range', min: 0, max: 1, step: .05, value: 0, 'aria-label': 'Momento del video', onpointerdown: () => { llevando = true; }, oninput: e => saltar(+e.target.value), onchange: e => { llevando = false; saltar(+e.target.value, true); }, onpointerup: () => { llevando = false; }, onpointercancel: () => { llevando = false; } }),
-          h('button', { id: 'v-mas', title: '5 segundos para adelante', onclick: () => saltar(tiempo.a + 5, true) }, '+5'), h('b', { id: 'v-tiempo' }), h('button', { id: 'v-traba', onclick: () => { suelto = !suelto; relojes(); } })),
+          h('button', { id: 'v-mas', title: '5 segundos para adelante', onclick: () => tiempo && saltar(tiempo.a + 5, true) }, '+5'), h('b', { id: 'v-tiempo' })),
         h('p', { id: 'nota' }), h('div.gofila', h('button', { id: 'go', onclick: () => { audio.despertar(); hacer('go'); } }, 'GO'), h('div', { id: 'debate', hidden: true }, h('small', 'Debate'), h('b'))),
         h('div', { id: 'teclas' }), h('div', { id: 'voto', hidden: true }), h('div.vols', rango('maestro', 'General (la perilla)'), rango('efectos', 'Aplausos y efectos'), rango('musica', 'Música'), rango('video', 'Videos'), h('div.vu', h('i', { id: 'vu' })))),
       h('aside', { id: 'editor' })), h('div', { id: 'aviso', role: 'status' }));
