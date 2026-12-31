@@ -22,14 +22,29 @@ window.NY = window.NY || {};
   }
   // ---- Nivel: cada audio se lleva solo al volumen de los videos del show (sonoridad BS.1770, la misma medida que usa la TV), sin pasarse de pico
   const OBJETIVO = -20, niv = {}; let colaNiv = Promise.resolve();       // los videos con sonido promedian -20 LUFS
+  // Un mp3 largo se mide de a pedazos cortados entre cuadros: entero, un tema de 20 minutos pide mas de 1 GB de memoria
+  function cuadro(u, i) {
+    if (u[i] !== 255 || (u[i + 1] & 0xfe) !== 0xfa) return 0;             // MPEG-1 Layer III
+    const br = [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 0][u[i + 2] >> 4], sr = [44100, 48000, 32000, 0][u[i + 2] >> 2 & 3]; return br && sr ? Math.floor(144000 * br / sr) + (u[i + 2] >> 1 & 1) : 0;
+  }
+  function pedazos(ab, tam) {
+    const u = new Uint8Array(ab), l = [0]; if (ab.byteLength <= GRANDE || !(u[0] === 73 && u[1] === 68 && u[2] === 51 || cuadro(u, 0))) return [ab];
+    for (let q = tam; q < u.length - tam / 4; q += tam) { let i = q; for (; i < q + 9000; i++) { let k = i, n = 0; for (; n < 4; n++) { const c = cuadro(u, k); if (!c) break; k += c; } if (n === 4) break; } if (i >= q + 9000) return [ab]; l.push(i); }
+    return l.map((a, i) => ab.slice(a, l[i + 1] || u.length));
+  }
   async function medirNivel(ab) {
+    const ps = pedazos(ab, 3 * 1048576), bl = []; let pico = 0, dur = 0;
+    for (const x of ps) { const m = await medirBloques(x); for (const z of m.bl) bl.push(z); pico = Math.max(pico, m.pico); dur += m.dur; }
+    const L = z => -.691 + 10 * Math.log10(z), med = q => q.reduce((a, x) => a + x, 0) / q.length, v = bl.filter(z => L(z) > -70);
+    if (!v.length) return { dur, lufs: null, pico }; const piso = L(med(v)) - 10, w = v.filter(z => L(z) > piso); return { dur, lufs: L(med(w)), pico };
+  }
+  async function medirBloques(ab) {
     const b = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(ab), nc = Math.min(2, b.numberOfChannels), oc = new OfflineAudioContext(nc, b.length, 48000), s = oc.createBufferSource(); s.buffer = b;
     s.connect(oc.createIIRFilter([1.53512485958697, -2.69169618940638, 1.19839281085285], [1, -1.69065929318241, .73248077421585])).connect(oc.createIIRFilter([1, -2, 1], [1, -1.99004745483398, .99007225036621])).connect(oc.destination); s.start();
     const r = await oc.startRendering(), P = 4800, n = Math.max(1, Math.floor(r.length / P)), t = new Float64Array(n); let pico = 0;
     for (let c = 0; c < nc; c++) { const d = r.getChannelData(c), o = b.getChannelData(c); for (let k = 0; k < n; k++) { let x = 0; for (let j = k * P, f = Math.min(d.length, j + P); j < f; j++) x += d[j] * d[j]; t[k] += x / P * (nc === 1 ? 2 : 1); } for (let j = 0; j < o.length; j++) { const a = Math.abs(o[j]); if (a > pico) pico = a; } }   // un mono sale por los dos parlantes
     const bl = []; if (n < 4) bl.push(t.reduce((a, x) => a + x, 0) / n); else for (let k = 0; k + 4 <= n; k++) bl.push((t[k] + t[k + 1] + t[k + 2] + t[k + 3]) / 4);
-    const L = z => -.691 + 10 * Math.log10(z), med = q => q.reduce((a, x) => a + x, 0) / q.length, v = bl.filter(z => L(z) > -70);
-    if (!v.length) return { dur: b.duration, lufs: null, pico }; const piso = L(med(v)) - 10, w = v.filter(z => L(z) > piso); return { dur: b.duration, lufs: L(med(w)), pico };
+    return { bl, pico, dur: b.duration };
   }
   const ganancia = m => m.lufs == null ? 1 : Math.min(10 ** ((OBJETIVO - m.lufs) / 20), m.pico ? .95 / m.pico : 1, 8);
   // Los audios cargados antes de esta version se miden una sola vez, de a uno, y el resultado queda guardado
