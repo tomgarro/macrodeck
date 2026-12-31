@@ -5,7 +5,7 @@ NY.iniciarPantalla = function () {
   document.body.className = 'es-pantalla'; document.title = 'New Year · Pantalla';
   const base = h('div.capas'), pase = NY.pasador(), tapa = h('div.tapa'), ayuda = h('button.ayuda', { onclick: () => completa() }, 'Llevá esta ventana al proyector y hacé clic para pantalla completa');
   document.body.replaceChildren(base, pase.caja, tapa, ayuda);
-  let act = null, e = null, turno = 0, timers = [], volV = 1, salida = '', tapada = null, listo = {}, fun = 0;
+  let act = null, e = null, turno = 0, timers = [], volV = 1, salida = '', tapada = null, listo = {}, fun = 0, pausa = false;
   const decir = m => canal.postMessage(Object.assign({ de: 'pantalla' }, m));
   const completa = o => document.documentElement.requestFullscreen(o).catch(() => {});
   document.addEventListener('dblclick', () => document.fullscreenElement ? document.exitFullscreen() : completa());
@@ -20,7 +20,7 @@ NY.iniciarPantalla = function () {
   async function tocar(v) {
     v.volume = volV * NY.curva(e.vol == null ? 100 : e.vol);
     if (salida && v.setSinkId) await v.setSinkId(salida).catch(() => {});
-    if (tapada) return;
+    if (tapada || pausa) return;
     try { await v.play(); } catch (x) {
       if (x.name === 'AbortError') return;
       v.muted = true; decir({ t: 'error', txt: x.name === 'NotAllowedError' ? 'El video va sin sonido: hacé un clic en la ventana del proyector' : 'El video no anda en esta compu' });
@@ -70,7 +70,9 @@ NY.iniciarPantalla = function () {
   }
   canal.onmessage = ({ data: m }) => {
     if (m.de !== 'cabina') return;
-    if (m.t === 'estado') { volV = NY.curva(m.vol); salida = m.salida || ''; if (act && act.video) act.video.volume = volV * NY.curva(e.vol == null ? 100 : e.vol); mostrar(m.e); if (m.tapa !== tapada) tapar(m.tapa, m.logo); if (m.pre && !listo[m.pre]) { listo[m.pre] = 1; NY.db.url(m.pre).catch(() => { delete listo[m.pre]; }); } }
+    if (m.t === 'estado') { const p0 = pausa; pausa = !!m.pausa; const av = act && act.clave === m.e.clave && act.video; if (av && pausa !== p0) { if (pausa) av.pause(); else if (!tapada && !av.ended) tocar(av); } volV = NY.curva(m.vol); salida = m.salida || ''; if (act && act.video) act.video.volume = volV * NY.curva(e.vol == null ? 100 : e.vol); mostrar(m.e); if (m.tapa !== tapada) tapar(m.tapa, m.logo); if (m.pre && !listo[m.pre]) { listo[m.pre] = 1; NY.db.url(m.pre).catch(() => { delete listo[m.pre]; }); } }
+    // La cabina mueve el video: aca solo salta, los controles nunca se ven
+    if (m.t === 'ir' && act && act.video && act.clave === m.clave) { act.video.currentTime = m.a; if (!pausa && !tapada && act.video.paused) tocar(act.video); }
     if (m.t === 'cerrar') close();
     if (m.t === 'huevo' && !calmo) { const y = h('div.yuyo', '❋'); document.body.append(y); setTimeout(() => y.remove(), 6500); }
   };
